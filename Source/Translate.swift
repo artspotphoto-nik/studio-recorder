@@ -9,25 +9,25 @@ import Translation
 /// Both ways of translating run on this Mac: Whisper turns Hebrew speech into English, Apple's translation turns text into text.
 extension Captions {
     static func srt(_ video: URL, _ version: String) -> URL { video.deletingPathExtension().appendingPathExtension(version.isEmpty ? "srt" : version + ".srt") }
-    static func name(_ version: String) -> String { version == "en" ? "אנגלית" : version == "he" ? "עברית" : "מקור" }
+    static func name(_ version: String) -> String { version == "en" ? L("אנגלית", "English") : version == "he" ? L("עברית", "Hebrew") : L("מקור", "Original") }
 
     /// A file that is about to be replaced is kept under a dated name.
     static func keepOld(_ u: URL) throws {
         guard FileManager.default.fileExists(atPath: u.path) else { return }
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        try FileManager.default.moveItem(at: u, to: u.deletingPathExtension().appendingPathExtension("קודם \(f.string(from: Date())).srt"))
+        try FileManager.default.moveItem(at: u, to: u.deletingPathExtension().appendingPathExtension(L("קודם \(f.string(from: Date())).srt", "previous \(f.string(from: Date())).srt")))
     }
 
     /// The original captions: those to translate, and those already in the wanted language, which stay as they are.
     static func source(_ video: URL, to lang: String) throws -> (work: [Cue], keep: [Cue]) {
-        guard let s = try? String(contentsOf: srt(video, ""), encoding: .utf8) else { throw CaptionError("צריך קודם ליצור כתוביות, ואז לתרגם אותן") }
+        guard let s = try? String(contentsOf: srt(video, ""), encoding: .utf8) else { throw CaptionError(L("צריך קודם ליצור כתוביות, ואז לתרגם אותן", "Create captions first, and then translate them")) }
         let all = read(s).sorted { $0.start < $1.start }, work = all.filter { CaptionArt.isHebrew($0.text) == (lang == "en") && $0.text.contains(where: \.isLetter) }
-        guard !work.isEmpty else { throw CaptionError("הכתוביות כבר ב\(name(lang)), אין מה לתרגם") }
+        guard !work.isEmpty else { throw CaptionError(L("הכתוביות כבר ב\(name(lang)), אין מה לתרגם", "The captions are already in \(name(lang)), so there is nothing to translate")) }
         return (work, all.filter { !work.contains($0) })
     }
 
     static func write(_ made: [Cue], _ keep: [Cue], _ video: URL, _ lang: String) throws -> URL {
-        guard !made.isEmpty else { throw CaptionError("התרגום יצא ריק") }
+        guard !made.isEmpty else { throw CaptionError(L("התרגום יצא ריק", "The translation came out empty")) }
         var list = (made + keep).sorted { $0.start < $1.start }
         for i in list.indices.dropLast() where list[i].end > list[i + 1].start { list[i].end = max(list[i].start + 0.05, list[i + 1].start) }
         let u = srt(video, lang)
@@ -41,7 +41,7 @@ extension Captions {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("translate-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        progress(0.03, "מחלץ סאונד")
+        progress(0.03, L("מחלץ סאונד", "Extracting audio"))
         let pcm = try await samples(video)
         // English captions in between end a part, so they are not heard twice.
         var parts: [Part] = []
@@ -52,7 +52,7 @@ extension Captions {
         var words: [Word] = []
         for g in stride(from: 0, to: parts.count, by: 8) {
             let group = g..<min(g + 8, parts.count)
-            progress(0.08 + 0.9 * Double(g) / Double(parts.count), "מתרגם לאנגלית")
+            progress(0.08 + 0.9 * Double(g) / Double(parts.count), L("מתרגם לאנגלית", "Translating to English"))
             var args = ["-m", t.en.path, "-l", "he", "-tr", "-ojf", "-np"]
             for i in group {
                 let a = min(pcm.count, max(0, Int(parts[i].start * 16000))), b = min(pcm.count, max(a, Int(parts[i].end * 16000))), u = dir.appendingPathComponent("p\(i).wav")
@@ -68,7 +68,7 @@ extension Captions {
         }
         words.sort { $0.start < $1.start }
         let u = try write(cues(snap(words, to: work.map { ($0.start, $0.end) })), keep, video, "en")
-        progress(1, "התרגום מוכן"); return u
+        progress(1, L("התרגום מוכן", "The translation is ready")); return u
     }
 
     /// Captions that follow each other are translated together: half a sentence alone translates badly.
@@ -95,10 +95,10 @@ extension Model {
     /// `heard`: from the voice, with Whisper. Otherwise from the edited text, with Apple's translation, which needs its window (see `textTranslation`).
     func translate(to lang: String, heard: Bool) {
         guard let f = captionFile, !translating, captionTask == nil else { return }
-        captionProgress = 0; captionResult = nil; captionStatus = "מתחיל"
+        captionProgress = 0; captionResult = nil; captionStatus = L("מתחיל", "Starting")
         if !heard {
             do { _ = try Captions.source(f, to: lang) } catch { captionStatus = error.localizedDescription; return }
-            captionStatus = "מתרגם ל\(Captions.name(lang)). בפעם הראשונה macOS יבקש להפעיל Apple Intelligence או להוריד שפות."
+            captionStatus = L("מתרגם ל\(Captions.name(lang)). בפעם הראשונה macOS יבקש להפעיל Apple Intelligence או להוריד שפות.", "Translating to \(Captions.name(lang)). The first time, macOS will ask to turn on Apple Intelligence or download languages.")
             textTranslation = .init(source: .init(identifier: lang == "en" ? "he" : "en"), target: .init(identifier: lang)); return
         }
         let note: Captions.Progress = { p, s in Task { @MainActor in if Model.shared.captionTask != nil { Model.shared.captionProgress = p; Model.shared.captionStatus = s } } }
@@ -116,18 +116,18 @@ extension Model {
                 do { for try await r in session.translate(batch: g.enumerated().map { .init(sourceText: $1.text, clientIdentifier: "\($0)") }) {
                     try Task.checkCancellation()
                     if let i = r.clientIdentifier.flatMap(Int.init), out.indices.contains(i) { out[i] = r.targetText }
-                    n += 1; captionProgress = Double(n) / Double(g.count); captionStatus = "מתרגם ל\(Captions.name(lang))"
+                    n += 1; captionProgress = Double(n) / Double(g.count); captionStatus = L("מתרגם ל\(Captions.name(lang))", "Translating to \(Captions.name(lang))")
                 } } catch {
                     try Task.checkCancellation()
                     // Apple translates Hebrew only with Apple Intelligence on; its own error just says "cancelled".
                     let he = Locale.Language(identifier: "he"), en = Locale.Language(identifier: "en")
                     guard await LanguageAvailability().status(from: lang == "en" ? he : en, to: lang == "en" ? en : he) == .installed else {
-                        throw CaptionError("תרגום מתוך טקסט צריך את Apple Intelligence, והוא עוד לא מוכן במק הזה. מפעילים אותו בהגדרות המערכת.")
+                        throw CaptionError(L("תרגום מתוך טקסט צריך את Apple Intelligence, והוא עוד לא מוכן במק הזה. מפעילים אותו בהגדרות המערכת.", "Translating from text needs Apple Intelligence, which is not ready on this Mac yet. Turn it on in System Settings."))
                     }
                     throw error
                 }
                 try Task.checkCancellation()
-                guard !out.contains("") else { throw CaptionError("חלק מהכתוביות לא תורגמו. אפשר לנסות שוב.") }
+                guard !out.contains("") else { throw CaptionError(L("חלק מהכתוביות לא תורגמו. אפשר לנסות שוב.", "Some captions were not translated. You can try again.")) }
                 return try Captions.write(Captions.spread(g, out), keep, f, lang)
             }
         }
@@ -137,8 +137,8 @@ extension Model {
     private func finish(_ lang: String, _ work: () async throws -> URL) async {
         do {
             let u = try await work()
-            captionResult = u; captionStatus = "מוכן: \(u.lastPathComponent)"; captionProgress = 1; madeVersion = lang; captionsMade += 1
-        } catch is CancellationError { captionStatus = "בוטל" } catch { captionStatus = "התרגום לא הושלם: \(error.localizedDescription)" }
+            captionResult = u; captionStatus = L("מוכן: \(u.lastPathComponent)", "Ready: \(u.lastPathComponent)"); captionProgress = 1; madeVersion = lang; captionsMade += 1
+        } catch is CancellationError { captionStatus = L("בוטל", "Canceled") } catch { captionStatus = L("התרגום לא הושלם: \(error.localizedDescription)", "The translation did not finish: \(error.localizedDescription)") }
         captionTask = nil
     }
 }
@@ -146,12 +146,12 @@ extension Model {
 struct TranslateMenu: View {
     @ObservedObject var m = Model.shared
     var body: some View {
-        Menu("תרגום") {
-            Section("לאנגלית") {
-                Button("מתוך הקול בהקלטה") { go("en", true) }
-                Button("מתוך הטקסט שערכת, עם Apple Intelligence") { go("en", false) }
+        Menu(L("תרגום", "Translate")) {
+            Section(L("לאנגלית", "To English")) {
+                Button(L("מתוך הקול בהקלטה", "From the voice in the recording")) { go("en", true) }
+                Button(L("מתוך הטקסט שערכת, עם Apple Intelligence", "From your edited text, with Apple Intelligence")) { go("en", false) }
             }
-            Section("לעברית") { Button("מתוך הטקסט באנגלית, עם Apple Intelligence") { go("he", false) } }
+            Section(L("לעברית", "To Hebrew")) { Button(L("מתוך הטקסט באנגלית, עם Apple Intelligence", "From the English text, with Apple Intelligence")) { go("he", false) } }
         }.menuStyle(.button).buttonStyle(Pill()).fixedSize()
     }
     private func go(_ l: String, _ heard: Bool) { Editor.shared.save(); m.translate(to: l, heard: heard) }
@@ -163,7 +163,7 @@ struct VersionPicker: View {
     var body: some View {
         if e.versions.count > 1 {
             HStack(spacing: 8) {
-                Text("שפת הכתוביות").font(.system(size: 12.5)).foregroundStyle(Ink.soft)
+                Text(L("שפת הכתוביות", "Caption language")).font(.system(size: 12.5)).foregroundStyle(Ink.soft)
                 ForEach(e.versions, id: \.self) { v in Button(Captions.name(v)) { e.show(v) }.buttonStyle(Pill(kind: v == e.version ? .on : .plain)) }
                 Spacer()
             }

@@ -28,13 +28,13 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>StudioRecorder</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.7.6</string>
-<key>CFBundleVersion</key><string>20</string>
+<key>CFBundleShortVersionString</key><string>0.8.1</string>
+<key>CFBundleVersion</key><string>22</string>
 <key>NSHumanReadableCopyright</key><string>Created by Nikolas Smirnov. Copyright © 2026 Nikolas Smirnov.</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSCameraUsageDescription</key><string>להוספת המצלמה להקלטה</string>
-<key>NSMicrophoneUsageDescription</key><string>להקלטת הקול שלך</string>
+<key>NSCameraUsageDescription</key><string>To add your camera to the recording. להוספת המצלמה להקלטה.</string>
+<key>NSMicrophoneUsageDescription</key><string>To record your voice. להקלטת הקול שלך.</string>
 </dict></plist>
 P
 codesign --force --sign "${SIGN_ID:--}" "$APP"
@@ -42,5 +42,5 @@ echo "$APP"
 if [ "${DMG:-1}" = 1 ]; then
   STAGE="$OUT/dmg"; rm -rf "$STAGE"; mkdir "$STAGE"
   cp -R "$APP" ../LICENSE ../NOTICE.md "$STAGE/"; ln -s /Applications "$STAGE/Applications"
-  hdiutil create -quiet -ov -volname "Studio Recorder" -srcfolder "$STAGE" -format UDZO "../Studio Recorder 0.7.6.dmg"
+  hdiutil create -quiet -ov -volname "Studio Recorder" -srcfolder "$STAGE" -format UDZO "../Studio Recorder 0.8.1.dmg"
 fi

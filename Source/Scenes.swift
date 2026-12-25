@@ -10,7 +10,7 @@ struct SceneModel: Codable, Identifiable, Equatable {
     enum Source: String, Codable, CaseIterable { case display, image, title }
     enum Camera: String, Codable, CaseIterable { case none, small, full }
     var id = UUID()
-    var name = "סצנה"
+    var name = L("סצנה", "Scene")
     var source = Source.display
     var displayUUID: String?         // nil = the main display
     var imagePath: String?
@@ -33,12 +33,12 @@ struct SceneModel: Codable, Identifiable, Equatable {
 
     static let limit = 4
 
-    static let starters = [
-        SceneModel(name: "מסך ואני"),
-        SceneModel(name: "מסך בלבד", camera: .none),
-        SceneModel(name: "רק אני", camera: .full),
-        SceneModel(name: "פתיחה", source: .title, title: "מתחילים עוד רגע", camera: .none, mic: false),
-    ]
+    static var starters: [SceneModel] { [
+        SceneModel(name: L("מסך ואני", "Screen + me")),
+        SceneModel(name: L("מסך בלבד", "Screen only"), camera: .none),
+        SceneModel(name: L("רק אני", "Only me"), camera: .full),
+        SceneModel(name: L("פתיחה", "Opening"), source: .title, title: L("מתחילים עוד רגע", "Starting soon"), camera: .none, mic: false),
+    ] }
 }
 
 extension [SceneModel] {

@@ -71,9 +71,9 @@ struct Fold<Content: View>: View {
                     Image(systemName: icon).foregroundStyle(Ink.glow).frame(width: 18)
                     Text(title).font(.system(size: 13, weight: .semibold))
                     Spacer()
-                    Image(systemName: open ? "arrowtriangle.down.fill" : "arrowtriangle.left.fill").font(.system(size: 9)).foregroundStyle(Ink.soft)
+                    Image(systemName: open ? "arrowtriangle.down.fill" : L("arrowtriangle.left.fill", "arrowtriangle.right.fill")).font(.system(size: 9)).foregroundStyle(Ink.soft)
                 }.padding(.horizontal, 14).padding(.vertical, 11).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(open ? "פתוח" : "מקופל")
+            }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(open ? L("פתוח", "Open") : L("מקופל", "Folded"))
             if open {
                 VStack(alignment: .leading, spacing: 11) { content }.padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 14)
             }
@@ -84,10 +84,11 @@ struct Fold<Content: View>: View {
 }
 
 struct Row<Content: View>: View {
-    let title: String, content: Content
-    init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+    let title: String, cut: Bool, content: Content
+    /// `cut`: a title of any length, such as a file name, is shortened in the middle.
+    init(_ title: String, cut: Bool = false, @ViewBuilder content: () -> Content) { self.title = title; self.cut = cut; self.content = content() }
     var body: some View {
-        HStack(spacing: 10) { Text(title).foregroundStyle(Ink.soft).fixedSize(); Spacer(minLength: 4); content.labelsHidden() }.font(.system(size: 12.5)).frame(minHeight: 22)
+        HStack(spacing: 10) { Text(title).foregroundStyle(Ink.soft).lineLimit(1).truncationMode(.middle).fixedSize(horizontal: !cut, vertical: true); Spacer(minLength: 4); content.labelsHidden() }.font(.system(size: 12.5)).frame(minHeight: 22)
     }
 }
 struct Choice<T: Hashable>: View {
@@ -114,7 +115,7 @@ struct Lit: ToggleStyle {
 struct Natural: ViewModifier {
     let text: String
     func body(content: Content) -> some View {
-        let l = text.unicodeScalars.contains { $0.properties.isAlphabetic } && !CaptionArt.isHebrew(text)
+        let l = text.unicodeScalars.contains { $0.properties.isAlphabetic } ? !CaptionArt.isHebrew(text) : Lang.now == .en
         content.multilineTextAlignment(l ? .leading : .trailing).environment(\.layoutDirection, .leftToRight)
     }
 }
@@ -145,7 +146,8 @@ struct Tint: View {
     }
 }
 struct Dark: ViewModifier {
+    var direction = Lang.now.direction       // a stored value, so that an open window turns around when it changes
     func body(content: Content) -> some View {
-        content.background(Backdrop()).foregroundStyle(.white).tint(Ink.mint).preferredColorScheme(.dark).environment(\.layoutDirection, .rightToLeft)
+        content.background(Backdrop()).foregroundStyle(.white).tint(Ink.mint).preferredColorScheme(.dark).environment(\.layoutDirection, direction)
     }
 }

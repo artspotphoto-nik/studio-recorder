@@ -31,14 +31,14 @@ struct CaptionStyle: Codable, Equatable {
     var boxPadding = 0.35
     var boxRound = 0.2
 
-    static let presets: [(String, CaptionStyle)] = [
-        ("ריבוע אפור", CaptionStyle()),
-        ("ריבוע שחור", CaptionStyle(bold: false, boxColor: "000000", boxOpacity: 0.75, boxRound: 0)),
-        ("קו מתאר", CaptionStyle(outline: 0.1, shadow: true, shadowOpacity: 0.6, box: false)),
-        ("צל רך", CaptionStyle(shadow: true, shadowOpacity: 0.95, shadowBlur: 0.3, shadowDistance: 0.05, box: false)),
-        ("צהוב בולט", CaptionStyle(size: 0.055, color: "FFE03A", outline: 0.12, box: false)),
-        ("בהיר", CaptionStyle(color: "15151A", boxColor: "FFFFFF", boxOpacity: 0.92, boxRound: 0.45)),
-    ]
+    static var presets: [(String, CaptionStyle)] { [
+        (L("ריבוע אפור", "Gray box"), CaptionStyle()),
+        (L("ריבוע שחור", "Black box"), CaptionStyle(bold: false, boxColor: "000000", boxOpacity: 0.75, boxRound: 0)),
+        (L("קו מתאר", "Outline"), CaptionStyle(outline: 0.1, shadow: true, shadowOpacity: 0.6, box: false)),
+        (L("צל רך", "Soft shadow"), CaptionStyle(shadow: true, shadowOpacity: 0.95, shadowBlur: 0.3, shadowDistance: 0.05, box: false)),
+        (L("צהוב בולט", "Bold yellow"), CaptionStyle(size: 0.055, color: "FFE03A", outline: 0.12, box: false)),
+        (L("בהיר", "Light"), CaptionStyle(color: "15151A", boxColor: "FFFFFF", boxOpacity: 0.92, boxRound: 0.45)),
+    ] }
 
     func nsFont(_ px: Double) -> NSFont {
         var f = NSFont.systemFont(ofSize: px, weight: bold ? .semibold : .regular)

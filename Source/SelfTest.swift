@@ -133,7 +133,7 @@ enum SelfTest {
         let u = URL(fileURLWithPath: dir).appendingPathComponent("clip.mp4"), srt = u.deletingPathExtension().appendingPathExtension("srt"), e = Editor.shared
         let first = "1\n00:00:01,000 --> 00:00:02,000\nאחת שתיים שלוש\n\n2\n00:00:02,500 --> 00:00:04,000\nHello there\n"
         try! first.write(to: srt, atomically: true, encoding: .utf8)
-        try? FileManager.default.removeItem(at: srt.deletingPathExtension().appendingPathExtension("לפני עריכה.srt"))
+        try? FileManager.default.removeItem(at: srt.deletingPathExtension().appendingPathExtension(L("לפני עריכה.srt", "before editing.srt")))
         e.load(u); RunLoop.main.run(until: Date().addingTimeInterval(1.5))
         check("loaded", e.cues.count == 2 && e.duration > 5 && e.peaks.count > 100)
         let a = e.cues[0].id, b = e.cues[1].id
@@ -147,7 +147,7 @@ enum SelfTest {
         e.setText(e.cues[2].id, "חדש"); e.seek(3); e.save()
         let now = Captions.read((try? String(contentsOf: srt, encoding: .utf8)) ?? "")
         check("saved file", now.count == 3 && now[2].text == "חדש" && now[0].end == 2.5)
-        check("copy of the original", (try? String(contentsOf: srt.deletingPathExtension().appendingPathExtension("לפני עריכה.srt"), encoding: .utf8)) == first)
+        check("copy of the original", (try? String(contentsOf: srt.deletingPathExtension().appendingPathExtension(L("לפני עריכה.srt", "before editing.srt")), encoding: .utf8)) == first)
         check("current caption", e.current == e.cues[1].id)
         e.remove(e.cues[2].id); check("remove", e.cues.count == 2); e.save()
         // New captions replace the file while something typed a moment ago is still waiting to be saved.
@@ -160,13 +160,16 @@ enum SelfTest {
         e.load(lost); e.setText(e.cues[0].id, "נערך"); try! FileManager.default.removeItem(at: away); e.rescue = safe; e.load(u)
         check("captions are kept when their folder is gone", (try? String(contentsOf: safe.appendingPathComponent("a.srt"), encoding: .utf8))?.contains("נערך") == true && e.url == u); e.rescue = Store.standard
         // An export that is cancelled leaves no half video.
-        let half = u.deletingPathExtension().appendingPathExtension("כתוביות.mp4"), done = DispatchSemaphore(value: 0); try? FileManager.default.removeItem(at: half)
+        let half = u.deletingPathExtension().appendingPathExtension(L("כתוביות.mp4", "captions.mp4")), done = DispatchSemaphore(value: 0); try? FileManager.default.removeItem(at: half)
         nonisolated(unsafe) var stopped = false
         let job = Task.detached { do { _ = try await Captions.burn(u) { _, _ in } } catch { stopped = true }; done.signal() }
         while !FileManager.default.fileExists(atPath: half.path), done.wait(timeout: .now() + 0.005) == .timedOut {}
         job.cancel(); done.wait(); check("a cancelled export leaves no file", stopped && !FileManager.default.fileExists(atPath: half.path))
         let std = Set(Shortcuts.Action.allCases.map(\.standard.label)); check("11 different standard keys " + Shortcuts.Action.record.standard.label, std.count == 11 && Shortcuts.Action.allCases.count == 11)
         var four = SceneModel.starters.placed
+        var mine = SceneModel.starters; mine[1].name = "שלי Mine"
+        let other: Lang = Lang.now == .he ? .en : .he, there = mine.renamed(from: Lang.now, to: other)
+        check("the app's own scene names follow the language, the user's stay", there[0].name == (other == .en ? "Screen + me" : "מסך ואני") && there[3].title != mine[3].title && there[1].name == "שלי Mine" && there.renamed(from: other, to: Lang.now) == mine)
         check("four scenes get places 1-4 in order", four.map(\.slot) == [0, 1, 2, 3] && four.map(\.name) == SceneModel.starters.map(\.name) && four.freeSlot == nil)
         four.remove(at: 1); check("a deleted place stays empty", four.placed.map(\.slot) == [0, 2, 3] && four.freeSlot == 1)
         check("a new scene takes the empty place", (four + [SceneModel(name: "חדשה", slot: 1)]).placed.map(\.name)[1] == "חדשה")
@@ -409,7 +412,7 @@ enum SelfTest {
         m.live = true; m.recording = true; m.elapsed = 5
         Compact.shared.enter(); wait()
         let p = NSApp.windows.first { $0 is NSPanel && $0.isVisible }!
-        check("only the bar is visible", seen() == ["סרגל הקלטה"])
+        check("only the bar is visible", seen() == [L("סרגל הקלטה", "Recording bar")])
         check("it floats over all apps and spaces", p.level == .floating && p.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]) && !p.hidesOnDeactivate)
         check("the app does not quit without its big window", !NSApp.delegate!.applicationShouldTerminateAfterLastWindowClosed!(NSApp))
         let all = m.displays, f = p.frame
@@ -421,10 +424,58 @@ enum SelfTest {
         check("on a screen", NSScreen.screens.contains { $0.frame.contains(p.frame) })
         Compact.shared.leave(); wait()
         check("all windows are back", seen() == before && !Compact.shared.shown); check("recording went on", m.recording)
-        Compact.shared.enter(); wait(); let again = seen() == ["סרגל הקלטה"]
+        Compact.shared.enter(); wait(); let again = seen() == [L("סרגל הקלטה", "Recording bar")]
         _ = NSApp.delegate!.applicationShouldHandleReopen!(NSApp, hasVisibleWindows: true); wait()
         check("a click on the Dock icon opens the full window", again && seen() == before)
+        let was = Lang.now; m.lang = was == .he ? .en : .he; Compact.shared.enter(); wait()
+        check("the bar follows the language", seen() == [was == .he ? "Recording bar" : "סרגל הקלטה"] && UserDefaults.standard.string(forKey: "language") == m.lang.rawValue && m.recording)
+        Compact.shared.leave(); m.lang = was; wait()
         m.recording = false; exit(0)
+    }
+    /// --keytest with --editor FILE: the play keys in the real captions window. FILE needs captions next to it.
+    @MainActor static func keys() async {
+        func check(_ n: String, _ ok: Bool) { print(ok ? "ok  " : "BAD ", n); fflush(stdout) }
+        func wait(_ s: Double = 0.5) async { try? await Task.sleep(for: .seconds(s)) }
+        let e = Editor.shared
+        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.title == L("כתוביות", "Captions") }), e.duration > 10, !e.cues.isEmpty else { print("BAD  no captions window", NSApp.windows.filter(\.isVisible).map(\.title), e.duration, e.cues.count); exit(2) }
+        w.makeKeyAndOrderFront(nil)
+        func press(_ code: UInt16, _ c: String, _ f: NSEvent.ModifierFlags = [], again: Bool = false) async {
+            NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: again, keyCode: code)!, atStart: false)
+            await wait()
+        }
+        e.player.isMuted = true
+        check("no text field is active when the window opens", !(w.firstResponder is NSText))
+        await press(49, " "); check("space plays", e.playing && e.player.rate == 1)
+        await press(49, " ", again: true); check("holding space does not stop it", e.playing)
+        await press(49, " "); check("space stops", !e.playing)
+        await press(37, "ך"); check("L plays, with a Hebrew keyboard too", e.player.rate == 1)
+        await press(37, "l"); check("L again: twice as fast", e.player.rate == 2)
+        await press(40, "k"); check("K stops", !e.playing)
+        e.seek(8); await wait(); await press(38, "j"); let t = e.clock.time
+        check("J plays backwards", e.player.rate == -1); await wait(); check("the time goes back", e.clock.time < t - 0.2 && t < 8)
+        await press(38, "j"); check("J again: twice as fast", e.player.rate == -2)
+        await press(37, "l"); check("L turns it around", e.player.rate == 1); await press(49, " ")
+        e.seek(1); await wait(); await press(38, "j"); await wait(1.5); check("backwards stops at the start", !e.playing && e.clock.time < 0.1)
+        await press(49, " "); check("and space plays from there", e.playing); await press(49, " ")
+        await press(49, " ", .command); check("with command the key is not ours", !e.playing)
+        let n = e.cues.count, long = e.cues.first { $0.end - $0.start > 1 && $0.text.split(separator: " ").count > 3 }!, at = long.start + (long.end - long.start) * 0.4
+        e.seek(at); await wait(); await press(11, "נ")
+        let i = e.cues.firstIndex { $0.id == long.id }!, two = e.cues[i + 1]
+        check("B cuts at the playhead", e.cues.count == n + 1 && e.cues[i].end == e.clock.time && two.start == e.clock.time && two.end == long.end && abs(two.start - at) < 0.05 && e.selected == two.id)
+        check("no word is lost in the cut", (e.cues[i].text + " " + two.text) == long.text && !e.cues[i].text.isEmpty && !two.text.isEmpty)
+        await press(11, "b"); check("no second cut in the same place", e.cues.count == n + 1 && !e.problem.isEmpty)
+        e.undo(); check("undo joins them again", e.cues.count == n && e.cues[i] == long); e.seek(0)
+        func fields(_ v: NSView) -> [NSTextField] { (v as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? v.subviews.flatMap(fields) }
+        let all = fields(w.contentView!); check("text fields found", !all.isEmpty)
+        if let f = all.first(where: { f in e.cues.contains { $0.text == f.stringValue } }) {
+            NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil); await wait()     // a window in the background loses the field
+            w.makeFirstResponder(f); await wait(); let was = f.stringValue
+            guard w.isKeyWindow else { print("skip while typing: another app is in front"); exit(0) }     // then the field is lost at once
+            await press(49, " "); check("while typing, space is a space", !e.playing && f.stringValue != was)
+            await press(37, "l"); check("while typing, L is a letter", !e.playing && f.stringValue.contains("l"))
+            w.makeFirstResponder(nil); await wait(); await press(49, " "); check("after leaving the text, space plays", e.playing)
+        } else { check("a caption's text field", false) }
+        exit(0)
     }
     /// --translate FILE: Hebrew speech to English captions.
     static func translate(_ f: String) -> Never {

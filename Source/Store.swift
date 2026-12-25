@@ -40,9 +40,9 @@ extension Model {
     func chooseFolder() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
-        p.prompt = "בחירה"; p.message = "לאן לשמור את ההקלטות?"; p.directoryURL = Store.target(folder).folder
+        p.prompt = L("בחירה", "Choose"); p.message = L("לאן לשמור את ההקלטות?", "Where should recordings be saved?"); p.directoryURL = Store.target(folder).folder
         guard p.runModal() == .OK, let u = p.url else { return }
-        if Store.usable(u) { folder = u; folderNote = "" } else { folderNote = "אי אפשר לשמור בתיקייה הזאת. התיקייה הקודמת נשארה." }
+        if Store.usable(u) { folder = u; folderNote = "" } else { folderNote = L("אי אפשר לשמור בתיקייה הזאת. התיקייה הקודמת נשארה.", "This folder cannot be saved to. The previous folder is still used.") }
     }
 }
 
@@ -56,10 +56,10 @@ struct FolderPicker: View {
             Spacer(minLength: 0)
         }.font(.system(size: 12.5)).padding(.horizontal, 11).frame(height: 34).background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         HStack(spacing: 8) {
-            Button("בחירת תיקייה…") { m.chooseFolder() }.buttonStyle(Pill())
-            if m.folder != nil { Button("חזרה לתיקייה הרגילה") { m.folder = nil; m.folderNote = "" }.buttonStyle(Pill()) }
+            Button(L("בחירת תיקייה…", "Choose folder…")) { m.chooseFolder() }.buttonStyle(Pill())
+            if m.folder != nil { Button(L("חזרה לתיקייה הרגילה", "Use standard folder")) { m.folder = nil; m.folderNote = "" }.buttonStyle(Pill()) }
         }
-        let note = !m.folderNote.isEmpty ? m.folderNote : Store.target(m.folder).missing ? "התיקייה לא זמינה כרגע. עד שתחזור, ההקלטות יישמרו בתיקייה הרגילה." : ""
+        let note = !m.folderNote.isEmpty ? m.folderNote : Store.target(m.folder).missing ? L("התיקייה לא זמינה כרגע. עד שתחזור, ההקלטות יישמרו בתיקייה הרגילה.", "The folder is not available right now. Until it is back, recordings are saved in the standard folder.") : ""
         if !note.isEmpty { Text(note).font(.system(size: 11.5)).foregroundStyle(Ink.coral) }
     }
 }

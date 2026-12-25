@@ -22,7 +22,7 @@ enum Captions {
     static func tools() throws -> Tools {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         func find(_ what: String, _ paths: [String]) throws -> URL {
-            guard let p = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) else { throw CaptionError("חסר רכיב לכתוביות: \(what)") }
+            guard let p = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) else { throw CaptionError(L("חסר רכיב לכתוביות: \(what)", "A part needed for captions is missing: \(what)")) }
             return URL(fileURLWithPath: p)
         }
         let bins = ["/opt/homebrew/bin/", "/usr/local/bin/"], m = home + "/models/whisper/"
@@ -48,16 +48,16 @@ enum Captions {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("captions-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        progress(0.02, "מחלץ סאונד")
+        progress(0.02, L("מחלץ סאונד", "Extracting audio"))
         let pcm = try await samples(video)
         let wav = dir.appendingPathComponent("all.wav")
         try writeWav(pcm[...], to: wav)
-        progress(0.05, "מאתר דיבור")
+        progress(0.05, L("מאתר דיבור", "Finding speech"))
         let speech = parseSpeech(try await run(t.vad, ["-vm", t.vadModel.path, "-f", wav.path])).filter { a, b in
             // Whisper invents words such as "תודה רבה" in complete silence.
             pcm[min(pcm.count, Int(a * 16000))..<min(pcm.count, Int(b * 16000))].contains { abs(Int($0)) > 40 }
         }
-        guard !speech.isEmpty else { throw CaptionError("לא נמצא דיבור בהקלטה") }
+        guard !speech.isEmpty else { throw CaptionError(L("לא נמצא דיבור בהקלטה", "No speech was found in the recording")) }
 
         var parts = join(speech.map { (a, b) in Part(start: a, end: b, lang: mode == .en ? "en" : "he") }, gap: 0.45)
         func cut(_ p: Part, _ name: String) throws -> URL {
@@ -65,14 +65,14 @@ enum Captions {
             let u = dir.appendingPathComponent(name); try writeWav(pcm[min(a, b)..<b], to: u); return u
         }
         if mode == .auto {
-            progress(0.1, "מזהה שפה")
+            progress(0.1, L("מזהה שפה", "Detecting the language"))
             var found: [(String, Double)] = []
             for chunk in stride(from: 0, to: parts.count, by: 100) {
                 let files = try (chunk..<min(chunk + 100, parts.count)).map { try cut(parts[$0], "d\($0).wav") }
                 let out = try await run(t.cli, ["-m", t.en.path, "-l", "auto", "-dl"] + files.flatMap { ["-f", $0.path] })
                 for m in out.matches(of: /auto-detected language: (\w+) \(p = ([0-9.]+)\)/) { found.append((String(m.1), Double(m.2) ?? 0)) }
             }
-            guard found.count == parts.count else { throw CaptionError("זיהוי השפה נכשל. אפשר לבחור שפה ידנית.") }
+            guard found.count == parts.count else { throw CaptionError(L("זיהוי השפה נכשל. אפשר לבחור שפה ידנית.", "Could not detect the language. You can choose it yourself.")) }
             // A short or unclear part takes the language spoken around it.
             var last = found.first { ($0.0 == "he" || $0.0 == "en") && $0.1 > 0.6 }?.0 ?? "he"
             for i in parts.indices {
@@ -84,7 +84,7 @@ enum Captions {
             // Measured: about 0.5 for Hebrew taken for English, 0.78 and up for real English. The Hebrew model is sure of itself on both.
             let doubt = parts.indices.filter { parts[$0].lang == "en" && parts[$0].end - parts[$0].start < 6 }
             if !doubt.isEmpty {
-                progress(0.13, "בודק קטעים קצרים בשתי השפות")
+                progress(0.13, L("בודק קטעים קצרים בשתי השפות", "Checking short parts in both languages"))
                 let files = try doubt.map { try cut(parts[$0], "q\($0).wav").path }
                 var sure: [String: [Double]] = [:]
                 for (lang, model) in [("he", t.he), ("en", t.en)] {
@@ -104,7 +104,7 @@ enum Captions {
             let mine = parts.indices.filter { parts[$0].lang == lang }
             for g in stride(from: 0, to: mine.count, by: 8) {
                 let group = mine[g..<min(g + 8, mine.count)]
-                progress(0.15 + 0.8 * Double(words.isEmpty ? 0 : group.first!) / Double(parts.count), "מתמלל \(lang == "he" ? "עברית" : "אנגלית")")
+                progress(0.15 + 0.8 * Double(words.isEmpty ? 0 : group.first!) / Double(parts.count), L("מתמלל \(lang == "he" ? "עברית" : "אנגלית")", "Transcribing \(lang == "he" ? "Hebrew" : "English")"))
                 var args = ["-m", (lang == "he" ? t.he : t.en).path, "-l", lang, "-ojf", "-np"]
                 for i in group { args += ["-f", try cut(parts[i], "p\(i).wav").path, "-of", dir.appendingPathComponent("p\(i)").path] }
                 _ = try await run(t.cli, args)
@@ -118,15 +118,15 @@ enum Captions {
         words.sort { $0.start < $1.start }
         words = snap(words, to: speech)
         if let al = t.align, words.contains(where: { CaptionArt.isHebrew($0.text) }) {
-            progress(0.96, "מיישר את הזמנים לקול")
-            do { words = try await align(words, wav: wav, dir: dir, al) } catch { try Task.checkCancellation(); progress(0.97, "היישור לקול נכשל, הזמנים מהתמלול") }
+            progress(0.96, L("מיישר את הזמנים לקול", "Aligning the times to the voice"))
+            do { words = try await align(words, wav: wav, dir: dir, al) } catch { try Task.checkCancellation(); progress(0.97, L("היישור לקול נכשל, הזמנים מהתמלול", "Could not align to the voice; using the transcription times")) }
         }
         let list = cues(words, fps: await frameRate(video))
-        guard !list.isEmpty else { throw CaptionError("לא זוהו מילים בהקלטה") }
+        guard !list.isEmpty else { throw CaptionError(L("לא זוהו מילים בהקלטה", "No words were recognized in the recording")) }
         let srt = video.deletingPathExtension().appendingPathExtension("srt")
         try keepOld(srt)
         try text(list).write(to: srt, atomically: true, encoding: .utf8)
-        progress(1, "הכתוביות מוכנות")
+        progress(1, L("הכתוביות מוכנות", "The captions are ready"))
         return srt
     }
 
@@ -338,7 +338,7 @@ enum Captions {
 
     /// Makes a copy of the video with the SRT's captions drawn into the picture. The original is not changed.
     static func burn(_ video: URL, version: String = "", style: CaptionStyle = CaptionStyle(), progress: @escaping Progress) async throws -> URL {
-        guard let s = try? String(contentsOf: srt(video, version), encoding: .utf8) else { throw CaptionError("אין עדיין קובץ כתוביות להקלטה הזו") }
+        guard let s = try? String(contentsOf: srt(video, version), encoding: .utf8) else { throw CaptionError(L("אין עדיין קובץ כתוביות להקלטה הזו", "This recording has no captions file yet")) }
         let list = read(s), asset = AVURLAsset(url: video)
         nonisolated(unsafe) let cache = NSCache<NSString, CIImage>()   // placed for this frame size
         let comp = try await AVMutableVideoComposition.videoComposition(with: asset) { req in
@@ -350,15 +350,15 @@ enum Captions {
             }
             req.finish(with: img?.composited(over: req.sourceImage).cropped(to: req.sourceImage.extent) ?? req.sourceImage, context: nil)
         }
-        let label = version.isEmpty ? "כתוביות" : "כתוביות ב\(name(version))"
+        let label = version.isEmpty ? L("כתוביות", "captions") : L("כתוביות ב\(name(version))", "captions in \(name(version))")
         var out = video.deletingPathExtension().appendingPathExtension("\(label).mp4"), n = 2
         while FileManager.default.fileExists(atPath: out.path) { out = video.deletingPathExtension().appendingPathExtension("\(label) \(n).mp4"); n += 1 }
-        guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { throw CaptionError("לא ניתן לייצא את הסרטון") }
+        guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { throw CaptionError(L("לא ניתן לייצא את הסרטון", "The video could not be exported")) }
         ex.videoComposition = comp
-        let watch = Task { for await st in ex.states(updateInterval: 0.5) { if case .exporting(let p) = st { progress(p.fractionCompleted, "צורב כתוביות") } } }
+        let watch = Task { for await st in ex.states(updateInterval: 0.5) { if case .exporting(let p) = st { progress(p.fractionCompleted, L("צורב כתוביות", "Adding captions to the video")) } } }
         defer { watch.cancel() }
         do { try await ex.export(to: out, as: .mp4) } catch { try? FileManager.default.removeItem(at: out); throw error }   // no half video is left
-        progress(1, "הסרטון עם הכתוביות מוכן")
+        progress(1, L("הסרטון עם הכתוביות מוכן", "The video with captions is ready"))
         return out
     }
 
@@ -386,7 +386,7 @@ enum Captions {
 
     static func samples(_ url: URL) async throws -> [Int16] {
         let asset = AVURLAsset(url: url)
-        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw CaptionError("אין סאונד בקובץ") }
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw CaptionError(L("אין סאונד בקובץ", "The file has no audio")) }
         let r = try AVAssetReader(asset: asset)
         let o = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
@@ -398,7 +398,7 @@ enum Captions {
             try part.withUnsafeMutableBytes { try b.copyDataBytes(to: $0) }
             out += part
         }
-        if r.status == .failed { throw r.error ?? CaptionError("קריאת הסאונד נכשלה") }
+        if r.status == .failed { throw r.error ?? CaptionError(L("קריאת הסאונד נכשלה", "The audio could not be read")) }
         return out
     }
 
@@ -419,14 +419,15 @@ enum Captions {
         let p = Process(), pipe = Pipe()
         p.executableURL = tool; p.arguments = args; p.standardOutput = pipe; p.standardError = pipe; p.standardInput = FileHandle.nullDevice
         p.environment = ProcessInfo.processInfo.environment.merging(["HF_HUB_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1"]) { $1 }   // local models only
+        // Not waitUntilExit: called on another thread than run, it sometimes waited forever for a tool that had already ended.
+        let ended = DispatchSemaphore(value: 0); p.terminationHandler = { _ in ended.signal() }
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             try p.run()
-            let data = await withCheckedContinuation { c in DispatchQueue.global().async { c.resume(returning: pipe.fileHandleForReading.readDataToEndOfFile()) } }
-            p.waitUntilExit()
+            let data = await withCheckedContinuation { c in DispatchQueue.global().async { let d = pipe.fileHandleForReading.readDataToEndOfFile(); ended.wait(); c.resume(returning: d) } }
             try Task.checkCancellation()
             let s = String(decoding: data, as: UTF8.self)
-            guard p.terminationStatus == 0 else { throw CaptionError("\(tool.lastPathComponent) נכשל: \(s.suffix(200))") }
+            guard p.terminationStatus == 0 else { throw CaptionError(L("\(tool.lastPathComponent) נכשל: \(s.suffix(200))", "\(tool.lastPathComponent) failed: \(s.suffix(200))")) }
             return s
         } onCancel: { if p.isRunning { p.terminate() } }
     }

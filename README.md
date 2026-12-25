@@ -6,6 +6,8 @@
 
 **Created by Nikolas Smirnov**
 
+עברית ואנגלית באותה תוכנה · Hebrew and English in one app
+
 [עברית](#hebrew) · [English](#english) · [הורדה / Download](../../releases/latest)
 
 <img src="Images/main.png" width="900" alt="The main window of Studio Recorder during a recording">
@@ -27,13 +29,14 @@
 - **רקע נקי למצלמה.** טשטוש או תמונה מאחוריך, בלי מסך ירוק.
 - **זום שעוקב אחרי העכבר.** הצופים רואים בדיוק את מה שמסבירים.
 - **סרגל צף קטן.** שולטים בהקלטה מעל כל תוכנה, והסרגל לא נכנס לסרטון.
+- **עברית או אנגלית.** מחליפים את שפת התוכנה בהגדרות, וכל החלונות מתחלפים מיד.
 - **הכול נשאר במק.** ההקלטה, זיהוי הדמות והתמלול נעשים במחשב שלך, בלי חשבון ובלי העלאה.
 
 ### כתוביות שנבנו לעברית
 
 <img src="Images/captions.png" width="900" alt="חלון הכתוביות: טקסט, תזמון וציר זמן">
 
-תמלול בעברית ובאנגלית, עורך עם גלי קול וציר זמן, ועיצוב מלא: גופן, צבע, רקע ומיקום. מייצאים קובץ כתוביות, או סרטון שהכתוביות כבר בתוכו.
+תמלול בעברית ובאנגלית, עורך עם גלי קול וציר זמן, ועיצוב מלא: גופן, צבע, רקע ומיקום. מנגנים עם רווח ועם J, K, L כמו בתוכנת עריכה, וחותכים כתובית לשתיים במקש B. מייצאים קובץ כתוביות, או סרטון שהכתוביות כבר בתוכו.
 
 ### התקנה
 
@@ -61,15 +64,19 @@
 
 ## English
 
-**A Mac recorder for people who teach, explain and demo.** Screen, camera and sound go into one video, and you switch scenes while you talk. The interface is in Hebrew.
+**A Mac recorder for people who teach, explain and demo.** Screen, camera and sound go into one video, and you switch scenes while you talk. **The whole app is in English and Hebrew**, and you can switch the language in Settings at any time.
+
+<img src="Images/main-en.png" width="900" alt="The main window of Studio Recorder in English">
 
 - **Four scenes**, each with its own shortcut, switched live
 - **Several displays** in one recording
 - **Blurred or image background** for the camera, no green screen
 - **Zoom that follows the mouse**
 - **A small floating bar** that stays out of the video
-- **Hebrew and English captions** with a timeline editor, as SRT or burned into the video
+- **Hebrew and English captions** with a timeline editor, as SRT or burned into the video. Play with Space or J, K, L, and cut a caption in two with B
 - **Private:** recording, background removal and transcription all run on your Mac
+
+<img src="Images/captions-en.png" width="900" alt="The captions window in English: text, timing and timeline">
 
 **Install:** needs an Apple silicon Mac with macOS 15 or later. Download the DMG from [Releases](../../releases/latest) and drag the app to Applications. The app is not notarized by Apple, so allow it once in System Settings, Privacy & Security. Then allow screen recording, camera and microphone.
 

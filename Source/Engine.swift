@@ -143,7 +143,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoDa
         camQ.async {
             self.camSession?.stopRunning(); self.camSession = nil
             self.q.sync { self.cameraPB = nil; self.camOut = nil }
-            do { try self.startCamera(id) } catch { self.report("המצלמה לא נפתחה: \(error.localizedDescription)") }
+            do { try self.startCamera(id) } catch { self.report(L("המצלמה לא נפתחה: \(error.localizedDescription)", "The camera did not open: \(error.localizedDescription)")) }
         }
     }
     private let camQ = DispatchQueue(label: "studio.camera")
@@ -201,7 +201,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoDa
                 if !wanted { try? await feed.stream?.stopCapture() }
             } catch {
                 q.sync { if n == request { var k = s; k.displayID = nil; commit(k, fade: fade) } }
-                report("לא ניתן לעבור לצג הזה: \(error.localizedDescription)")
+                report(L("לא ניתן לעבור לצג הזה: \(error.localizedDescription)", "Could not switch to this display: \(error.localizedDescription)"))
             }
         }
     }
@@ -229,12 +229,12 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoDa
         q.async {
             if s === self.audioStream {
                 self.audioStream = nil
-                Task { do { try await self.openAudio() } catch { self.report("הסאונד נעצר: \(error.localizedDescription)") } }
+                Task { do { try await self.openAudio() } catch { self.report(L("הסאונד נעצר: \(error.localizedDescription)", "The audio stopped: \(error.localizedDescription)")) } }
             } else if s === self.current?.stream {
                 // The recording goes on: move to the main display, for example when a monitor is unplugged.
                 self.current?.stream = nil
                 let main = CGMainDisplayID()
-                self.report("הצג נותק. ההקלטה ממשיכה.")
+                self.report(L("הצג נותק. ההקלטה ממשיכה.", "The display was disconnected. The recording continues."))
                 var k = self.shot; k.displayID = main
                 if let c = self.current, c.id == main {   // same display, new stream; keep the last picture meanwhile
                     self.current = DisplayFeed(id: 0, frame: c.frame); self.current?.picture = c.picture
@@ -345,7 +345,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoDa
                     clicks: clicks.map { ($0.pos, now - $0.host) }, cameraFull: fullness * fullness * (3 - 2 * fullness), into: out)
         lastOut = out
         rec?.addVideo(out, host: now)
-        if let e = rec?.error { stopRecording(); report("הכתיבה לקובץ נכשלה: \(e.localizedDescription)") }
+        if let e = rec?.error { stopRecording(); report(L("הכתיבה לקובץ נכשלה: \(e.localizedDescription)", "Writing the file failed: \(e.localizedDescription)")) }
         preview(out)
         if now - levelAt > 0.08 {
             levelAt = now; let m = peakMic, s = peakSys; peakMic = 0; peakSys = 0

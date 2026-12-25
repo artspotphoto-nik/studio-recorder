@@ -14,7 +14,7 @@ import SwiftUI
     var shown: Bool { panel?.isVisible ?? false }
 
     func enter() {
-        let p = panel ?? make(); panel = p
+        let p = panel ?? make(); panel = p; p.title = L("סרגל הקלטה", "Recording bar")
         place(p.contentView?.fittingSize ?? p.frame.size)
         hidden = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.canBecomeMain && $0 != main }
         p.orderFrontRegardless(); (hidden + [main].compactMap { $0 }).forEach { $0.orderOut(nil) }
@@ -27,7 +27,7 @@ import SwiftUI
 
     private func make() -> NSPanel {
         let p = NSPanel(contentRect: .init(x: 0, y: 0, width: 600, height: 70), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        p.title = "סרגל הקלטה"; p.level = .floating; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.level = .floating; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.isMovableByWindowBackground = true
         p.hidesOnDeactivate = false; p.isReleasedWhenClosed = false; p.becomesKeyOnlyIfNeeded = true; p.allowsToolTipsWhenApplicationIsInactive = true
         let h = FirstClick(rootView: AnyView(CompactBar())); h.sizingOptions = [.intrinsicContentSize]; p.contentView = h
@@ -79,7 +79,7 @@ struct CompactBar: View {
                     .frame(width: 88).environment(\.layoutDirection, .leftToRight)
                 Button { m.togglePause() } label: { Image(systemName: m.paused ? "play.fill" : "pause.fill").font(.system(size: 14)).foregroundStyle(m.paused ? Ink.mintText : .white).frame(width: 36, height: 36).modifier(Chosen(on: m.paused, radius: 11)) }
                     .buttonStyle(.plain).disabled(!m.recording).opacity(m.recording ? 1 : 0.35)
-                    .accessibilityLabel(m.paused ? "המשך" : "השהיה").help("\(m.paused ? "המשך" : "השהיה"), \(keys.label(.pause))")
+                    .accessibilityLabel(m.paused ? L("המשך", "Resume") : L("השהיה", "Pause")).help(L("\(m.paused ? "המשך" : "השהיה"), \(keys.label(.pause))", "\(m.paused ? "Resume" : "Pause"), \(keys.label(.pause))"))
                 line
                 HStack(spacing: 7) { ForEach(Array(m.scenes.enumerated()), id: \.element.id) { i, s in tile(i, s) } }
                 if m.displays.count > 1 {
@@ -88,24 +88,24 @@ struct CompactBar: View {
                 }
                 line
                 Button { Compact.shared.leave() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).frame(width: 36, height: 36).modifier(Chosen(on: false, radius: 11)) }
-                    .buttonStyle(.plain).accessibilityLabel("תצוגה מלאה").help("תצוגה מלאה")
+                    .buttonStyle(.plain).accessibilityLabel(L("תצוגה מלאה", "Full view")).help(L("תצוגה מלאה", "Full view"))
             }.frame(height: 64)
             if !m.message.isEmpty {
                 HStack(alignment: .top) {
                     Text(m.message).foregroundStyle(Ink.coral).lineLimit(3).fixedSize(horizontal: false, vertical: true).frame(width: 480, alignment: .leading)
-                    Button { m.message = "" } label: { Image(systemName: "xmark").foregroundStyle(Ink.soft).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("סגירת ההודעה")
+                    Button { m.message = "" } label: { Image(systemName: "xmark").foregroundStyle(Ink.soft).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(L("סגירת ההודעה", "Close message"))
                 }.font(.system(size: 12.5)).padding(.bottom, 11)
             }
         }
         .padding(.horizontal, 13).background(Ink.card, in: shape)
         .overlay(shape.strokeBorder(m.recording && !m.paused ? Ink.coral.opacity(0.9) : Color.white.opacity(0.16), lineWidth: m.recording && !m.paused ? 1.5 : 1))
-        .foregroundStyle(.white).fixedSize().environment(\.layoutDirection, .rightToLeft).environment(\.colorScheme, .dark)
+        .foregroundStyle(.white).fixedSize().id(m.lang).environment(\.layoutDirection, Lang.now.direction).environment(\.colorScheme, .dark)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { s in Compact.shared.place(s) }
     }
     private var line: some View { Rectangle().fill(Color.white.opacity(0.13)).frame(width: 1, height: 34) }
 
     private var record: some View {
-        let name = m.recording ? "עצירה" : m.counting > 0 || m.wantRecord ? "ביטול" : "הקלטה"
+        let name = m.recording ? L("עצירה", "Stop") : m.counting > 0 || m.wantRecord ? L("ביטול", "Cancel") : L("הקלטה", "Record")
         return Button { m.recordNow() } label: {
             ZStack {
                 Circle().strokeBorder(.white, lineWidth: 2.5)
@@ -121,13 +121,13 @@ struct CompactBar: View {
             ScenePicture(scene: s, tiny: true).frame(width: 88, height: 64).scaleEffect(0.6875).frame(width: 60, height: 44)
                 .overlay(alignment: .topLeading) { Text("\(s.slot + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(on ? Ink.mint : .white.opacity(0.85)).padding(.horizontal, 5).padding(.vertical, 2).background(Ink.picture, in: UnevenRoundedRectangle(bottomTrailingRadius: 6)) }
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous)).modifier(Chosen(on: on, radius: 9))
-        }.buttonStyle(.plain).help(s.name).accessibilityLabel("סצנה \(s.slot + 1), \(s.name)").accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(.plain).help(s.name).accessibilityLabel(L("סצנה \(s.slot + 1), \(s.name)", "Scene \(s.slot + 1), \(s.name)")).accessibilityAddTraits(on ? .isSelected : [])
     }
     private func display(_ i: Int, _ d: DisplayInfo) -> some View {
         let on = d.id == m.pickedDisplay
         return Button { m.showDisplay(i) } label: {
             HStack(spacing: 5) { Image(systemName: "display").font(.system(size: 14)); Text("\(i + 1)").font(.system(size: 13, weight: .semibold)) }
                 .foregroundStyle(on ? Ink.mintText : .white.opacity(0.85)).frame(width: 48, height: 40).modifier(Chosen(on: on, radius: 10))
-        }.buttonStyle(.plain).help(d.name).accessibilityLabel("צג \(i + 1), \(d.name)").accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(.plain).help(d.name).accessibilityLabel(L("צג \(i + 1), \(d.name)", "Display \(i + 1), \(d.name)")).accessibilityAddTraits(on ? .isSelected : [])
     }
 }

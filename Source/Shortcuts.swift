@@ -49,8 +49,8 @@ struct Combo: Codable, Equatable {
         case record, pause, zoom, cameraFull, cameraOnOff, nextDisplay, fill, scene1, scene2, scene3, scene4
         var label: String {
             switch self {
-            case .record: "הקלטה ועצירה"; case .pause: "השהיה והמשך"; case .zoom: "זום"; case .cameraFull: "מצלמה מלאה"; case .cameraOnOff: "כיבוי והדלקת מצלמה"
-            case .nextDisplay: "הצג הבא"; case .fill: "התאמה או מילוי"; default: "סצנה \(rawValue.dropFirst(5))"
+            case .record: L("הקלטה ועצירה", "Record and stop"); case .pause: L("השהיה והמשך", "Pause and resume"); case .zoom: L("זום", "Zoom"); case .cameraFull: L("מצלמה מלאה", "Full screen camera"); case .cameraOnOff: L("כיבוי והדלקת מצלמה", "Camera on or off")
+            case .nextDisplay: L("הצג הבא", "Next display"); case .fill: L("התאמה או מילוי", "Fit or fill"); default: L("סצנה \(rawValue.dropFirst(5))", "Scene \(rawValue.dropFirst(5))")
             }
         }
         var standard: Combo {
@@ -77,7 +77,7 @@ struct Combo: Codable, Equatable {
     private var monitor: Any?
 
     func combo(_ a: Action) -> Combo? { custom[a.rawValue].map(\.first) ?? a.standard }
-    func label(_ a: Action) -> String { combo(a)?.label ?? "ללא" }
+    func label(_ a: Action) -> String { combo(a)?.label ?? L("ללא", "None") }
     var changed: Bool { !custom.isEmpty }
 
     func install() {
@@ -98,7 +98,7 @@ struct Combo: Codable, Equatable {
             guard let c = combo(a) else { continue }
             var ref: EventHotKeyRef?
             let st = RegisterEventHotKey(UInt32(c.key), UInt32(c.mods), EventHotKeyID(signature: 0x53545244, id: UInt32(i)), GetApplicationEventTarget(), 0, &ref)
-            if st == noErr, let ref { refs.append(ref) } else { note = "הקיצור \(c.label) תפוס על ידי תוכנה אחרת" }
+            if st == noErr, let ref { refs.append(ref) } else { note = L("הקיצור \(c.label) תפוס על ידי תוכנה אחרת", "\(c.label) is taken by another app") }
         }
     }
 
@@ -113,8 +113,8 @@ struct Combo: Codable, Equatable {
         let c = Combo(e)
         if c.key == kVK_Escape, c.mods == 0 { finish(); return }
         if c.key == kVK_Delete, c.mods == 0 { custom[a.rawValue] = []; finish(); return }
-        guard c.allowed else { note = "צריך לשלב עם ⌃ או ⌥ או ⌘, או לבחור מקש F"; return }
-        if let other = Action.allCases.first(where: { $0 != a && combo($0) == c }) { note = "הקיצור \(c.label) כבר משמש ל\(other.label)"; return }
+        guard c.allowed else { note = L("צריך לשלב עם ⌃ או ⌥ או ⌘, או לבחור מקש F", "Add ⌃, ⌥ or ⌘, or choose an F key"); return }
+        if let other = Action.allCases.first(where: { $0 != a && combo($0) == c }) { note = L("הקיצור \(c.label) כבר משמש ל\(other.label)", "\(c.label) is already used for \(other.label)"); return }
         if c == a.standard { custom[a.rawValue] = nil } else { custom[a.rawValue] = [c] }
         note = ""; finish()
     }

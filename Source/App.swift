@@ -13,7 +13,7 @@ enum ZoomKey: String, CaseIterable {
     case shift, control, option, command, none
     var label: String {
         switch self {
-        case .shift: "Shift ⇧"; case .control: "Control ⌃"; case .option: "Option ⌥"; case .command: "Command ⌘"; case .none: "ללא מקש, כל לחיצה"
+        case .shift: "Shift ⇧"; case .control: "Control ⌃"; case .option: "Option ⌥"; case .command: "Command ⌘"; case .none: L("ללא מקש, כל לחיצה", "No key, every click")
         }
     }
     /// Exactly the chosen key: Shift+Command does not count as Shift.
@@ -32,6 +32,12 @@ enum ZoomKey: String, CaseIterable {
 @MainActor final class Model: ObservableObject {
     static let shared = Model()
     nonisolated let engine = Engine()
+    @Published var lang = Lang.now { didSet {
+        guard oldValue != lang else { return }
+        Lang.now = lang; UserDefaults.standard.set(lang.rawValue, forKey: "language")
+        message = ""; folderNote = ""; if captionTask == nil, !translating { captionStatus = "" }; Editor.shared.problem = ""; Shortcuts.shared.note = ""
+        scenes = scenes.renamed(from: oldValue, to: lang)
+    } }
     @Published var displays: [DisplayInfo] = []
     @Published var cameras: [AVCaptureDevice] = []
     @Published var mics: [AVCaptureDevice] = []
@@ -135,7 +141,7 @@ enum ZoomKey: String, CaseIterable {
     func cameraPlugged(_ id: String?, _ there: Bool) {
         refresh()
         guard live, !cameraOff, let id, id == cameraID else { return }
-        engine.setCamera(there ? id : nil); message = there ? "" : "המצלמה נותקה. כשתחובר שוב היא תחזור לתמונה."
+        engine.setCamera(there ? id : nil); message = there ? "" : L("המצלמה נותקה. כשתחובר שוב היא תחזור לתמונה.", "The camera was unplugged. It will return to the picture when you plug it back in.")
     }
 
     private func gains() { let m = Float(micGain), s = Float(sysGain); engine.q.async { self.engine.setGains(mic: m, system: s) } }
@@ -207,7 +213,7 @@ enum ZoomKey: String, CaseIterable {
     func addScene(slot: Int, copy: Int? = nil) {
         guard scenes.count < SceneModel.limit, !scenes.contains(where: { $0.slot == slot }) else { return }
         var s = copy.map { scenes[$0] } ?? SceneModel()
-        s.id = UUID(); s.slot = slot; s.name = copy == nil ? "סצנה \(slot + 1)" : s.name + " 2"
+        s.id = UUID(); s.slot = slot; s.name = copy == nil ? L("סצנה \(slot + 1)", "Scene \(slot + 1)") : s.name + " 2"
         let current = scene.id
         rearrange { scenes = (scenes + [s]).placed; active = scenes.firstIndex { $0.id == current } ?? 0 }
         select(slot: slot)
@@ -280,11 +286,11 @@ enum ZoomKey: String, CaseIterable {
             defer { busy = false; if wantRecord { wantRecord = false; if live, wiring == used { toggleRecord() } } }
             if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
                 live = false
-                message = "צריך לאשר הקלטת מסך: הגדרות המערכת, פרטיות ואבטחה, הקלטת מסך. אחרי האישור צריך לפתוח את התוכנה מחדש."
+                message = L("צריך לאשר הקלטת מסך: הגדרות המערכת, פרטיות ואבטחה, הקלטת מסך. אחרי האישור צריך לפתוח את התוכנה מחדש.", "Screen recording needs your permission: System Settings, Privacy & Security, Screen Recording. After allowing it, open the app again.")
                 return
             }
-            if !cameraID.isEmpty, !(await AVCaptureDevice.requestAccess(for: .video)) { cameraID = ""; message = "אין אישור למצלמה בהגדרות המערכת." }
-            if !micID.isEmpty, !(await AVCaptureDevice.requestAccess(for: .audio)) { micID = ""; message = "אין אישור למיקרופון בהגדרות המערכת." }
+            if !cameraID.isEmpty, !(await AVCaptureDevice.requestAccess(for: .video)) { cameraID = ""; message = L("אין אישור למצלמה בהגדרות המערכת.", "The camera is not allowed in System Settings.") }
+            if !micID.isEmpty, !(await AVCaptureDevice.requestAccess(for: .audio)) { micID = ""; message = L("אין אישור למיקרופון בהגדרות המערכת.", "The microphone is not allowed in System Settings.") }
             gains()
             var s = shot(); let still = s.still
             if s.displayID == nil { s.displayID = display(of: scene) }
@@ -294,7 +300,7 @@ enum ZoomKey: String, CaseIterable {
                 live = true; shownDisplay = s.displayID!; watchClicks()
                 engine.setOptions(options); push(fade: false)
                 if wiring != used { DispatchQueue.main.async { Model.shared.connect() } }   // changed while connecting
-            } catch { await engine.stopCapture(); live = false; message = "לא ניתן להתחיל: \(error.localizedDescription)" }
+            } catch { await engine.stopCapture(); live = false; message = L("לא ניתן להתחיל: \(error.localizedDescription)", "Could not start: \(error.localizedDescription)") }
         }
     }
 
@@ -331,7 +337,7 @@ enum ZoomKey: String, CaseIterable {
     }
 
     private func begin() {
-        guard live else { message = "אין תצוגה פעילה."; return }
+        guard live else { message = L("אין תצוגה פעילה.", "The preview is not running."); return }
         let (dir, missing) = Store.target(folder)
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let url = dir.appendingPathComponent("\(f.string(from: Date())).\(options.mov ? "mov" : "mp4")")
@@ -340,14 +346,14 @@ enum ZoomKey: String, CaseIterable {
             try engine.q.sync { try engine.startRecording(url, host: hostNow()) }
             recording = true; paused = false; elapsed = 0
             awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Recording")   // a sleeping display has no picture
-            message = missing ? "התיקייה שבחרת לא זמינה, ולכן ההקלטה נשמרת בתיקייה הרגילה." : ""
+            message = missing ? L("התיקייה שבחרת לא זמינה, ולכן ההקלטה נשמרת בתיקייה הרגילה.", "The folder you chose is not available, so this recording is saved in the standard folder.") : ""
             clock = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
                 MainActor.assumeIsolated {
                     let m = Model.shared
                     m.elapsed = m.engine.q.sync { m.engine.rec?.time(hostNow()) ?? m.elapsed }
                 }
             }
-        } catch { message = "ההקלטה לא התחילה: \(error.localizedDescription)" }
+        } catch { message = L("ההקלטה לא התחילה: \(error.localizedDescription)", "The recording did not start: \(error.localizedDescription)") }
     }
 
     func togglePause() {
@@ -361,7 +367,7 @@ enum ZoomKey: String, CaseIterable {
     func ended(_ url: URL, _ err: Error?) {
         clock?.invalidate(); recording = false; paused = false
         if let awake { ProcessInfo.processInfo.endActivity(awake) }; awake = nil
-        if let err { message = "ההקלטה הסתיימה בשגיאה: \(err.localizedDescription)" }
+        if let err { message = L("ההקלטה הסתיימה בשגיאה: \(err.localizedDescription)", "The recording ended with an error: \(err.localizedDescription)") }
         lastFile = url; UserDefaults.standard.set(url.path, forKey: "lastFile")
         if captionTask == nil, !translating { captionFile = url; captionStatus = "" }   // the captions window stays on the video it is working on
         engine.reshape()
@@ -371,7 +377,7 @@ enum ZoomKey: String, CaseIterable {
 
     func captions(_ mode: Captions.Mode?) {
         guard let f = captionFile, captionTask == nil, !translating else { return }
-        captionProgress = 0; captionStatus = "מתחיל"; captionResult = nil
+        captionProgress = 0; captionStatus = L("מתחיל", "Starting"); captionResult = nil
         let style = Editor.shared.style, version = Editor.shared.version
         let note: Captions.Progress = { p, s in Task { @MainActor in if Model.shared.captionTask != nil { Model.shared.captionProgress = p; Model.shared.captionStatus = s } } }
         captionTask = Task {
@@ -379,8 +385,8 @@ enum ZoomKey: String, CaseIterable {
                 let out: URL
                 if let mode { out = try await Captions.make(f, mode: mode, progress: note) } else { out = try await Captions.burn(f, version: version, style: style, progress: note) }
                 captionResult = out; if mode != nil { madeVersion = ""; captionsMade += 1 }
-                captionStatus = "מוכן: \(out.lastPathComponent)"; captionProgress = 1
-            } catch is CancellationError { captionStatus = "בוטל" } catch { captionStatus = error.localizedDescription }
+                captionStatus = L("מוכן: \(out.lastPathComponent)", "Ready: \(out.lastPathComponent)"); captionProgress = 1
+            } catch is CancellationError { captionStatus = L("בוטל", "Canceled") } catch { captionStatus = error.localizedDescription }
             captionTask = nil
         }
     }
@@ -431,31 +437,35 @@ struct OptionsSheet: View {
     var body: some View {
         let s = m.options.size(displayAspect: aspect)
         VStack(spacing: 12) {
-            Text("אפשרויות הקלטה").font(.system(size: 17, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
+            Text(L("הגדרות", "Settings")).font(.system(size: 17, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
             ScrollView {
                 VStack(spacing: 10) {
-                    Fold("מקום השמירה", "folder", key: "opt.folder") { FolderPicker() }.disabled(locked)
-                    Fold("גודל התמונה", "aspectratio", key: "opt.size") {
+                    // In both languages, so it can be found by someone who reads only one of them.
+                    Fold(L("שפה · Language", "Language · שפה"), "globe", key: "opt.lang") {
+                        Segment(items: [("עברית", nil, Lang.he), ("English", nil, .en)], value: m.lang) { m.lang = $0 }
+                    }.disabled(locked)
+                    Fold(L("מקום השמירה", "Save to"), "folder", key: "opt.folder") { FolderPicker() }.disabled(locked)
+                    Fold(L("גודל התמונה", "Picture size"), "aspectratio", key: "opt.size") {
                         Group {
-                            Choice("פיקסלים", $m.options.height, [("720p", 720), ("1080p", 1080), ("1440p", 1440), ("4K", 2160)])
-                            Choice("צורת הסרטון", $m.options.shape, [("16:9", .wide), ("כמו הצג", .display)])
-                            Choice("תמונות בשנייה", $m.options.fps, [24, 25, 30, 50, 60].map { ("\($0)", $0) })
+                            Choice(L("פיקסלים", "Pixels"), $m.options.height, [("720p", 720), ("1080p", 1080), ("1440p", 1440), ("4K", 2160)])
+                            Choice(L("צורת הסרטון", "Video shape"), $m.options.shape, [("16:9", .wide), (L("כמו הצג", "Same as display"), .display)])
+                            Choice(L("תמונות בשנייה", "Frames per second"), $m.options.fps, [24, 25, 30, 50, 60].map { ("\($0)", $0) })
                         }.disabled(locked)
-                        Text("המסך בתוך התמונה").font(.system(size: 12.5)).foregroundStyle(Ink.soft)
+                        Text(L("המסך בתוך התמונה", "The screen inside the picture")).font(.system(size: 12.5)).foregroundStyle(Ink.soft)
                         FitPicker()
-                        Text(m.fill ? "התמונה ממלאת את כל השטח, והקצוות העודפים נחתכים." : "כל המסך נראה. אם הצורה שונה, יש פסים שחורים.").font(.system(size: 11.5)).foregroundStyle(Ink.soft)
+                        Text(m.fill ? L("התמונה ממלאת את כל השטח, והקצוות העודפים נחתכים.", "The screen fills the whole picture, and the extra edges are cut off.") : L("כל המסך נראה. אם הצורה שונה, יש פסים שחורים.", "The whole screen is visible. If its shape is different, there are black bars.")).font(.system(size: 11.5)).foregroundStyle(Ink.soft)
                     }
-                    Fold("דחיסה", "archivebox", key: "opt.quality") {
-                        Choice("איכות", $m.options.quality, RecordingOptions.Quality.allCases.map { ($0.label, $0) })
-                        if m.options.quality == .custom { Slide("קצב", $m.options.customMbps, 1...100) { "\(Int($0)) Mbps" } }
-                        Choice("קידוד", $m.options.codec, [("H.264, לכל מקום", .h264), ("HEVC, קובץ קטן", .hevc)])
-                        Choice("איכות סאונד", $m.options.audioKbps, [96, 128, 192, 256, 320].map { ("\($0) kbps", $0) })
-                        Choice("סוג קובץ", $m.options.mov, [("MP4", false), ("MOV", true)])
+                    Fold(L("דחיסה", "Compression"), "archivebox", key: "opt.quality") {
+                        Choice(L("איכות", "Quality"), $m.options.quality, RecordingOptions.Quality.allCases.map { ($0.label, $0) })
+                        if m.options.quality == .custom { Slide(L("קצב", "Bitrate"), $m.options.customMbps, 1...100) { "\(Int($0)) Mbps" } }
+                        Choice(L("קידוד", "Encoding"), $m.options.codec, [(L("H.264, לכל מקום", "H.264, plays anywhere"), .h264), (L("HEVC, קובץ קטן", "HEVC, smaller file"), .hevc)])
+                        Choice(L("איכות סאונד", "Audio quality"), $m.options.audioKbps, [96, 128, 192, 256, 320].map { ("\($0) kbps", $0) })
+                        Choice(L("סוג קובץ", "File type"), $m.options.mov, [("MP4", false), ("MOV", true)])
                     }.disabled(locked)
                 }
             }.scrollIndicators(.never)
-            HStack { Text(verbatim: "\(s.w) × \(s.h)").environment(\.layoutDirection, .leftToRight); Spacer(); Text("עד כ-\(Int(m.options.megabytesPerMinute(displayAspect: aspect).rounded())) MB לדקה") }.font(.system(size: 12.5)).foregroundStyle(Ink.soft)
-            Button("סיום") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(Pill(kind: .main, big: true))
+            HStack { Text(verbatim: "\(s.w) × \(s.h)").environment(\.layoutDirection, .leftToRight); Spacer(); Text(L("עד כ-\(Int(m.options.megabytesPerMinute(displayAspect: aspect).rounded())) MB לדקה", "Up to about \(Int(m.options.megabytesPerMinute(displayAspect: aspect).rounded())) MB per minute")) }.font(.system(size: 12.5)).foregroundStyle(Ink.soft)
+            Button(L("סיום", "Done")) { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(Pill(kind: .main, big: true))
         }.padding(18).frame(width: 440, height: 720).modifier(Dark())
     }
     var locked: Bool { m.recording || m.counting > 0 }
@@ -467,26 +477,26 @@ struct AdvancedSheet: View {
     @Environment(\.dismiss) var dismiss
     var body: some View {
         VStack(spacing: 12) {
-            Text("קיצורים").font(.system(size: 17, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
+            Text(L("קיצורים", "Shortcuts")).font(.system(size: 17, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
             ScrollView {
                 VStack(spacing: 10) {
-                    Fold("קיצורי פעולות", "command", key: "adv.actions") { ForEach(Shortcuts.Action.allCases.prefix(7), id: \.self, content: row) }
-                    Fold("קיצורי סצנות", "square.stack", key: "adv.scenes") { ForEach(Shortcuts.Action.allCases.dropFirst(7), id: \.self, content: row) }
-                    Fold("לחיצת זום", "cursorarrow.click", key: "adv.zoom") { Choice("לחיצה שמאלית יחד עם", $m.zoomKey, ZoomKey.allCases.map { ($0.label, $0) }) }
+                    Fold(L("קיצורי פעולות", "Action shortcuts"), "command", key: "adv.actions") { ForEach(Shortcuts.Action.allCases.prefix(7), id: \.self, content: row) }
+                    Fold(L("קיצורי סצנות", "Scene shortcuts"), "square.stack", key: "adv.scenes") { ForEach(Shortcuts.Action.allCases.dropFirst(7), id: \.self, content: row) }
+                    Fold(L("לחיצת זום", "Zoom click"), "cursorarrow.click", key: "adv.zoom") { Choice(L("לחיצה שמאלית יחד עם", "Left click together with"), $m.zoomKey, ZoomKey.allCases.map { ($0.label, $0) }) }
                 }
             }.scrollIndicators(.never)
-            Text(!k.note.isEmpty ? k.note : k.waiting != nil ? "הקש את הצירוף החדש. Esc מבטל, ומקש המחיקה מסיר את הקיצור." : "לחץ על קיצור כדי לשנות אותו. הקיצורים עובדים מכל תוכנה.")
+            Text(!k.note.isEmpty ? k.note : k.waiting != nil ? L("הקש את הצירוף החדש. Esc מבטל, ומקש המחיקה מסיר את הקיצור.", "Press the new keys. Esc cancels, and Delete removes the shortcut.") : L("לחץ על קיצור כדי לשנות אותו. הקיצורים עובדים מכל תוכנה.", "Click a shortcut to change it. Shortcuts work from every app."))
                 .font(.system(size: 12)).foregroundStyle(k.note.isEmpty ? Ink.soft : Ink.coral)
             HStack {
-                Button("חזרה לקיצורים המקוריים") { k.reset() }.buttonStyle(Pill()).disabled(!k.changed)
+                Button(L("חזרה לקיצורים המקוריים", "Restore original shortcuts")) { k.reset() }.buttonStyle(Pill()).disabled(!k.changed)
                 Spacer()
-                Button("סיום") { dismiss() }.buttonStyle(Pill(kind: .main, big: true))
+                Button(L("סיום", "Done")) { dismiss() }.buttonStyle(Pill(kind: .main, big: true))
             }
         }.padding(18).frame(width: 440, height: 640).modifier(Dark()).onDisappear { k.finish() }
     }
     private func row(_ a: Shortcuts.Action) -> some View {
         Row(a.label) {
-            Button { k.waiting == a ? k.finish() : k.listen(a) } label: { Text(k.waiting == a ? "מקשיב…" : k.label(a)).frame(minWidth: 60) }
+            Button { k.waiting == a ? k.finish() : k.listen(a) } label: { Text(k.waiting == a ? L("מקשיב…", "Listening…") : k.label(a)).frame(minWidth: 60) }
                 .buttonStyle(Pill(kind: k.waiting == a ? .on : .plain)).accessibilityLabel("\(a.label): \(k.label(a))")
         }
     }
@@ -496,52 +506,52 @@ struct ScenePanel: View {
     @ObservedObject var m = Model.shared
     var body: some View {
         let s = Binding(get: { m.scene }, set: { m.scenes[min(m.active, m.scenes.count - 1)] = $0 }), v = s.wrappedValue
-        Fold("הסצנה הנוכחית", "square.stack.3d.up.fill", key: "scene") {
-            Field(title: "שם", text: s.name)
-            Choice("תמונה", s.source, [("צג", .display), ("קובץ תמונה", .image), ("כותרת", .title)])
+        Fold(L("הסצנה הנוכחית", "Current scene"), "square.stack.3d.up.fill", key: "scene") {
+            Field(title: L("שם", "Name"), text: s.name)
+            Choice(L("תמונה", "Picture"), s.source, [(L("צג", "Display"), .display), (L("קובץ תמונה", "Image file"), .image), (L("כותרת", "Title"), .title)])
             switch v.source {
             case .display:
-                Choice("צג", s.displayUUID, [("הצג הראשי", nil)] + m.displays.map { ($0.name, $0.uuid) } + (v.displayUUID.map { u in m.displays.contains { $0.uuid == u } ? [] : [("צג לא מחובר", u)] } ?? []))
+                Choice(L("צג", "Display"), s.displayUUID, [(L("הצג הראשי", "Main display"), nil)] + m.displays.map { ($0.name, $0.uuid) } + (v.displayUUID.map { u in m.displays.contains { $0.uuid == u } ? [] : [(L("צג לא מחובר", "Display not connected"), u)] } ?? []))
             case .image:
-                Row(v.imagePath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "לא נבחרה תמונה") {
-                    Button("בחירה") { let p = NSOpenPanel(); p.allowedContentTypes = [.image]; if p.runModal() == .OK { s.wrappedValue.imagePath = p.url?.path } }.buttonStyle(Pill())
+                Row(v.imagePath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? L("לא נבחרה תמונה", "No image chosen"), cut: true) {
+                    Button(L("בחירה", "Choose")) { let p = NSOpenPanel(); p.allowedContentTypes = [.image]; if p.runModal() == .OK { s.wrappedValue.imagePath = p.url?.path } }.buttonStyle(Pill())
                 }
-            case .title: Field(title: "טקסט", text: s.title, many: true)
+            case .title: Field(title: L("טקסט", "Text"), text: s.title, many: true)
             }
-            Switch("מיקרופון פועל", s.mic); Switch("סאונד מהמחשב פועל", s.system)
+            Switch(L("מיקרופון פועל", "Microphone on"), s.mic); Switch(L("סאונד מהמחשב פועל", "Computer audio on"), s.system)
         }
-        Fold("המצלמה בסצנה", "person.crop.circle", key: "camera") {
-            Choice("תצוגה", s.camera, [("ללא", .none), ("חלונית קטנה", .small), ("מסך מלא", .full)])
+        Fold(L("המצלמה בסצנה", "Camera in this scene"), "person.crop.circle", key: "camera") {
+            Choice(L("תצוגה", "Show as"), s.camera, [(L("ללא", "None"), .none), (L("חלונית קטנה", "Small window"), .small), (L("מסך מלא", "Full screen"), .full)])
             if v.camera != .none {
-                Choice("רקע", s.cameraBack, [("רגיל", .none), ("מטושטש", .blur), ("תמונה", .image)])
-                if v.cameraBack == .blur { Slide("עוצמת הטשטוש", s.cameraBlur, 0...1) }
+                Choice(L("רקע", "Background"), s.cameraBack, [(L("רגיל", "Normal"), .none), (L("מטושטש", "Blurred"), .blur), (L("תמונה", "Image"), .image)])
+                if v.cameraBack == .blur { Slide(L("עוצמת הטשטוש", "Blur strength"), s.cameraBlur, 0...1) }
                 if v.cameraBack == .image {
                     let there = v.cameraBackPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
-                    Row(v.cameraBackPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "לא נבחרה תמונה") {
-                        Button("בחירה") { let p = NSOpenPanel(); p.allowedContentTypes = [.image]; if p.runModal() == .OK, let u = p.url { s.wrappedValue.cameraBackPath = u.path } }.buttonStyle(Pill())
+                    Row(v.cameraBackPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? L("לא נבחרה תמונה", "No image chosen"), cut: true) {
+                        Button(L("בחירה", "Choose")) { let p = NSOpenPanel(); p.allowedContentTypes = [.image]; if p.runModal() == .OK, let u = p.url { s.wrappedValue.cameraBackPath = u.path } }.buttonStyle(Pill())
                     }
-                    if !there { Text(v.cameraBackPath == nil ? "עד שתיבחר תמונה, הרקע מטושטש." : "התמונה לא נמצאה, ולכן הרקע מטושטש.").font(.system(size: 11.5)).foregroundStyle(Ink.soft) }
+                    if !there { Text(v.cameraBackPath == nil ? L("עד שתיבחר תמונה, הרקע מטושטש.", "The background stays blurred until you choose an image.") : L("התמונה לא נמצאה, ולכן הרקע מטושטש.", "The image was not found, so the background is blurred.")).font(.system(size: 11.5)).foregroundStyle(Ink.soft) }
                 }
             }
             if v.camera == .full || m.cameraFull {
-                Slide("זום במסך מלא", s.fullZoom, 1...4) { String(format: "%.1f×", $0) }
+                Slide(L("זום במסך מלא", "Full screen zoom"), s.fullZoom, 1...4) { String(format: "%.1f×", $0) }
                 if v.fullZoom > 1.001 || m.zoomOn {
-                    Slide("הזזה לצדדים", s.fullX, -1...1) { "\(Int(($0 * 100).rounded()))" }
-                    Slide("הזזה למעלה ולמטה", s.fullY, -1...1) { "\(Int(($0 * 100).rounded()))" }
+                    Slide(L("הזזה לצדדים", "Move sideways"), s.fullX, -1...1) { "\(Int(($0 * 100).rounded()))" }
+                    Slide(L("הזזה למעלה ולמטה", "Move up or down"), s.fullY, -1...1) { "\(Int(($0 * 100).rounded()))" }
                 }
-                if v.fullZoom != 1 || v.fullX != 0 || v.fullY != 0 { Button("איפוס הזום") { var k = v; k.fullZoom = 1; k.fullX = 0; k.fullY = 0; s.wrappedValue = k }.buttonStyle(Pill()) }
+                if v.fullZoom != 1 || v.fullX != 0 || v.fullY != 0 { Button(L("איפוס הזום", "Reset zoom")) { var k = v; k.fullZoom = 1; k.fullX = 0; k.fullY = 0; s.wrappedValue = k }.buttonStyle(Pill()) }
             }
             if v.camera == .small {
-                Choice("מיקום", s.cameraCorner, [("למעלה משמאל", 0), ("למעלה מימין", 1), ("למטה משמאל", 2), ("למטה מימין", 3)])
-                Slide("גודל החלונית", s.cameraSize, 0.12...0.6)
-                Switch("צורת עיגול", s.cameraCircle)
+                Choice(L("מיקום", "Position"), s.cameraCorner, [(L("למעלה משמאל", "Top left"), 0), (L("למעלה מימין", "Top right"), 1), (L("למטה משמאל", "Bottom left"), 2), (L("למטה מימין", "Bottom right"), 3)])
+                Slide(L("גודל החלונית", "Window size"), s.cameraSize, 0.12...0.6)
+                Switch(L("צורת עיגול", "Round"), s.cameraCircle)
                 if !v.cameraCircle {
-                    Choice("צורת המלבן", s.cameraAspect, [("כמו המצלמה", 0), ("רחב 16:9", 16.0 / 9), ("רחב 4:3", 4.0 / 3), ("ריבוע 1:1", 1), ("עומד 4:5", 0.8), ("עומד 3:4", 0.75), ("עומד 9:16", 9.0 / 16)])
+                    Choice(L("צורת המלבן", "Rectangle shape"), s.cameraAspect, [(L("כמו המצלמה", "Same as camera"), 0), (L("רחב 16:9", "Wide 16:9"), 16.0 / 9), (L("רחב 4:3", "Wide 4:3"), 4.0 / 3), (L("ריבוע 1:1", "Square 1:1"), 1), (L("עומד 4:5", "Tall 4:5"), 0.8), (L("עומד 3:4", "Tall 3:4"), 0.75), (L("עומד 9:16", "Tall 9:16"), 9.0 / 16)])
                 }
-                Slide("הגדלה בתוך החלונית", s.cameraZoom, 1...4) { String(format: "%.1f×", $0) }
-                Slide("הזזה לצדדים", s.cameraX, -1...1) { "\(Int(($0 * 100).rounded()))" }
-                Slide("הזזה למעלה ולמטה", s.cameraY, -1...1) { "\(Int(($0 * 100).rounded()))" }
-                if v.cameraZoom != 1 || v.cameraX != 0 || v.cameraY != 0 { Button("איפוס הגדלה והזזה") { var k = v; k.cameraZoom = 1; k.cameraX = 0; k.cameraY = 0; s.wrappedValue = k }.buttonStyle(Pill()) }
+                Slide(L("הגדלה בתוך החלונית", "Zoom inside the window"), s.cameraZoom, 1...4) { String(format: "%.1f×", $0) }
+                Slide(L("הזזה לצדדים", "Move sideways"), s.cameraX, -1...1) { "\(Int(($0 * 100).rounded()))" }
+                Slide(L("הזזה למעלה ולמטה", "Move up or down"), s.cameraY, -1...1) { "\(Int(($0 * 100).rounded()))" }
+                if v.cameraZoom != 1 || v.cameraX != 0 || v.cameraY != 0 { Button(L("איפוס הגדלה והזזה", "Reset zoom and position")) { var k = v; k.cameraZoom = 1; k.cameraX = 0; k.cameraY = 0; s.wrappedValue = k }.buttonStyle(Pill()) }
             }
         }
     }
@@ -561,48 +571,48 @@ struct Main: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Studio Recorder").font(.system(size: 16, weight: .bold))
                         Button("Created by Nikolas Smirnov") { NSApp.activate(); NSApp.orderFrontStandardAboutPanel(nil) }
-                            .buttonStyle(.plain).font(.system(size: 10.5)).foregroundStyle(.secondary).help("זכויות ורישיון")
+                            .buttonStyle(.plain).font(.system(size: 10.5)).foregroundStyle(.secondary).help(L("זכויות ורישיון", "Credits and license"))
                     }
                     Spacer()
                 }
                 ScrollView {
                     VStack(spacing: 10) {
                         ScenePanel()
-                        Fold("התקנים", "cable.connector", key: "devices") {
-                            Choice("מצלמה", $m.cameraID, [("ללא", "")] + m.cameras.map { ($0.localizedName, $0.uniqueID) })
-                            Choice("מיקרופון", $m.micID, [("ללא", "")] + m.mics.map { ($0.localizedName, $0.uniqueID) })
-                            Switch("סאונד מהמחשב", $m.systemAudio); Switch("מצלמה כתמונת מראה", $m.cameraMirror)
+                        Fold(L("התקנים", "Devices"), "cable.connector", key: "devices") {
+                            Choice(L("מצלמה", "Camera"), $m.cameraID, [(L("ללא", "None"), "")] + m.cameras.map { ($0.localizedName, $0.uniqueID) })
+                            Choice(L("מיקרופון", "Microphone"), $m.micID, [(L("ללא", "None"), "")] + m.mics.map { ($0.localizedName, $0.uniqueID) })
+                            Switch(L("סאונד מהמחשב", "Computer audio"), $m.systemAudio); Switch(L("מצלמה כתמונת מראה", "Mirror the camera"), $m.cameraMirror)
                         }.disabled(locked)
-                        Fold("עוצמה", "slider.horizontal.3", key: "volume") {
-                            Slide("מיקרופון", $m.micGain, 0...2); Meter(value: m.levels.0)
-                            Slide("מחשב", $m.sysGain, 0...2); Meter(value: m.levels.1)
+                        Fold(L("עוצמה", "Volume"), "slider.horizontal.3", key: "volume") {
+                            Slide(L("מיקרופון", "Microphone"), $m.micGain, 0...2); Meter(value: m.levels.0)
+                            Slide(L("מחשב", "Computer"), $m.sysGain, 0...2); Meter(value: m.levels.1)
                         }
-                        Fold("זום ועכבר", "plus.magnifyingglass", key: "zoom") {
-                            Switch("זום שעוקב אחרי העכבר", $m.zoomOn); Switch("זום בלחיצה שמאלית", $m.zoomOnClick)
-                            if m.zoomOnClick { Choice("יחד עם המקש", $m.zoomKey, ZoomKey.allCases.map { ($0.label, $0) }) }
-                            Slide("עוצמת זום", $m.zoomLevel, 1.25...4) { String(format: "%.1f×", $0) }
-                            Switch("עיגול בלחיצה", $m.clickRings); Switch("הדגשת העכבר", $m.highlight)
+                        Fold(L("זום ועכבר", "Zoom and pointer"), "plus.magnifyingglass", key: "zoom") {
+                            Switch(L("זום שעוקב אחרי העכבר", "Zoom that follows the pointer"), $m.zoomOn); Switch(L("זום בלחיצה שמאלית", "Zoom on left click"), $m.zoomOnClick)
+                            if m.zoomOnClick { Choice(L("יחד עם המקש", "Together with"), $m.zoomKey, ZoomKey.allCases.map { ($0.label, $0) }) }
+                            Slide(L("עוצמת זום", "Zoom strength"), $m.zoomLevel, 1.25...4) { String(format: "%.1f×", $0) }
+                            Switch(L("עיגול בלחיצה", "Ring on click"), $m.clickRings); Switch(L("הדגשת העכבר", "Highlight the pointer"), $m.highlight)
                         }
-                        Fold("התחלה", "timer", key: "start") { Choice("ספירה לאחור", $m.countdown, [("ללא", 0), ("3 שניות", 3), ("5 שניות", 5)]) }
+                        Fold(L("התחלה", "Start"), "timer", key: "start") { Choice(L("ספירה לאחור", "Countdown"), $m.countdown, [(L("ללא", "None"), 0), (L("3 שניות", "3 seconds"), 3), (L("5 שניות", "5 seconds"), 5)]) }
                     }
                 }.scrollIndicators(.never)
             }.frame(width: 320)
             VStack(spacing: 12) {
                 // Things used before or after a recording, away from the controls used during one.
                 HStack(spacing: 8) {
-                    Button { m.revealLast() } label: { Label(m.lastFile == nil ? "תיקיית ההקלטות" : "ההקלטה האחרונה", systemImage: "folder") }.help(m.lastFile?.lastPathComponent ?? "פתיחת התיקייה שבה נשמרות ההקלטות")
+                    Button { m.revealLast() } label: { Label(m.lastFile == nil ? L("תיקיית ההקלטות", "Recordings folder") : L("ההקלטה האחרונה", "Last recording"), systemImage: "folder") }.help(m.lastFile?.lastPathComponent ?? L("פתיחת התיקייה שבה נשמרות ההקלטות", "Open the folder where recordings are saved"))
                     Spacer()
-                    Button { Compact.shared.enter() } label: { Label("תצוגה קומפקטית", systemImage: "arrow.down.right.and.arrow.up.left") }
-                    Button { openWindow(id: "captions") } label: { Label("כתוביות", systemImage: "captions.bubble") }
-                    Button { options = true } label: { Label("אפשרויות הקלטה", systemImage: "gearshape") }
-                    Button { advanced = true } label: { Label("קיצורים", systemImage: "keyboard") }
+                    Button { Compact.shared.enter() } label: { Label(L("תצוגה קומפקטית", "Compact view"), systemImage: "arrow.down.right.and.arrow.up.left") }
+                    Button { openWindow(id: "captions") } label: { Label(L("כתוביות", "Captions"), systemImage: "captions.bubble") }
+                    Button { options = true } label: { Label(L("הגדרות", "Settings"), systemImage: "gearshape") }
+                    Button { advanced = true } label: { Label(L("קיצורים", "Shortcuts"), systemImage: "keyboard") }
                 }.buttonStyle(Pill())
                 ZStack {
                     Preview().overlay { if m.live { FrameEdge(size: m.frameSize) } }.padding(10).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     if !m.live {
                         VStack(spacing: 14) {
                             Image(systemName: "display").font(.system(size: 40)).foregroundStyle(Ink.glow)
-                            Button { m.connect() } label: { Label(m.busy ? "מתחבר…" : "הפעלת תצוגה", systemImage: "power") }.buttonStyle(Pill(kind: .main, big: true)).disabled(m.busy)
+                            Button { m.connect() } label: { Label(m.busy ? L("מתחבר…", "Connecting…") : L("הפעלת תצוגה", "Start preview"), systemImage: "power") }.buttonStyle(Pill(kind: .main, big: true)).disabled(m.busy)
                         }
                     }
                     if m.counting > 0 { Text("\(m.counting)").font(.system(size: 130, weight: .bold)).foregroundStyle(.white).shadow(radius: 12) }
@@ -611,16 +621,16 @@ struct Main: View {
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(m.recording ? AnyShapeStyle(Ink.coral) : AnyShapeStyle(Ink.edge), lineWidth: m.recording ? 2 : 1))
                 .shadow(color: m.recording ? Ink.coral.opacity(0.35) : Ink.violet.opacity(0.18), radius: 24)
                 if !m.message.isEmpty { Text(m.message).foregroundStyle(Ink.coral).textSelection(.enabled) }
-                Deck()
+                Deck().id(m.lang)
             }.font(.system(size: 12.5))
         }
         .padding(16).frame(minWidth: 1240, minHeight: 740).modifier(Dark())
         .sheet(isPresented: $options) { OptionsSheet() }
         .sheet(isPresented: $advanced) { AdvancedSheet() }
-        .alert("למחוק את הסצנה \"\(m.askDelete.flatMap { m.scenes.indices.contains($0) ? m.scenes[$0].name : nil } ?? "")\"?", isPresented: Binding(get: { m.askDelete != nil }, set: { if !$0 { m.askDelete = nil } })) {
-            Button("מחיקה", role: .destructive) { if let i = m.askDelete { m.askDelete = nil; m.removeScene(i) } }
-            Button("ביטול", role: .cancel) { m.askDelete = nil }
-        } message: { Text("אי אפשר לשחזר סצנה שנמחקה.") }
+        .alert(L("למחוק את הסצנה \"\(m.askDelete.flatMap { m.scenes.indices.contains($0) ? m.scenes[$0].name : nil } ?? "")\"?", "Delete the scene \"\(m.askDelete.flatMap { m.scenes.indices.contains($0) ? m.scenes[$0].name : nil } ?? "")\"?"), isPresented: Binding(get: { m.askDelete != nil }, set: { if !$0 { m.askDelete = nil } })) {
+            Button(L("מחיקה", "Delete"), role: .destructive) { if let i = m.askDelete { m.askDelete = nil; m.removeScene(i) } }
+            Button(L("ביטול", "Cancel"), role: .cancel) { m.askDelete = nil }
+        } message: { Text(L("אי אפשר לשחזר סצנה שנמחקה.", "A deleted scene cannot be restored.")) }
         .onAppear { if CommandLine.arguments.contains("--editor") { openWindow(id: "captions") }; DispatchQueue.main.async { Delegate.guardMainWindow() } }
         .onChange(of: m.recording) { Delegate.guardMainWindow() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in m.findLast() }
@@ -639,6 +649,7 @@ struct Main: View {
         if let i = CommandLine.arguments.firstIndex(of: "--editor"), CommandLine.arguments.count > i + 1 { Model.shared.captionFile = URL(fileURLWithPath: CommandLine.arguments[i + 1]) }
         if CommandLine.arguments.contains("--scenetest") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SelfTest.sceneMemory() } }
         if CommandLine.arguments.contains("--bartest") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SelfTest.bar() } }
+        if CommandLine.arguments.contains("--keytest") { Task { try? await Task.sleep(for: .seconds(3)); await SelfTest.keys() } }
         if let how = UserDefaults.standard.string(forKey: "quittest") { quitTest(how) }
         if let i = CommandLine.arguments.firstIndex(of: "--uishot"), CommandLine.arguments.count > i + 1 { uiShot(CommandLine.arguments[i + 1]) }
     }
@@ -690,13 +701,14 @@ struct Main: View {
             let m = Model.shared, a = CommandLine.arguments[(i + 1)...]
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 if a.contains("one") { m.displays = Array(m.displays.prefix(1)) }
-                if a.contains("paused") { m.paused = true }; if a.contains("message") { m.message = "צריך לאשר הקלטת מסך: הגדרות המערכת, פרטיות ואבטחה, הקלטת מסך. אחרי האישור צריך לפתוח את התוכנה מחדש." }
+                if a.contains("paused") { m.paused = true }; if a.contains("message") { m.message = L("צריך לאשר הקלטת מסך: הגדרות המערכת, פרטיות ואבטחה, הקלטת מסך. אחרי האישור צריך לפתוח את התוכנה מחדש.", "Screen recording needs your permission: System Settings, Privacy & Security, Screen Recording. After allowing it, open the app again.") }
                 Compact.shared.enter()
             }
         }
+        if CommandLine.arguments.contains("--switch") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { Model.shared.lang = Lang.now == .he ? .en : .he } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             print(NSApp.windows.filter(\.isVisible).map(\.title))
-            guard let v = NSApp.windows.first(where: { $0.isVisible && (!CommandLine.arguments.contains("--bar") || $0 is NSPanel) && (!CommandLine.arguments.contains("--editor") || $0.title == "כתוביות") })?.contentView.map({ $0.window?.attachedSheet?.contentView ?? $0 }), let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { exit(2) }
+            guard let v = NSApp.windows.first(where: { $0.isVisible && (!CommandLine.arguments.contains("--bar") || $0 is NSPanel) && (!CommandLine.arguments.contains("--editor") || $0.title == L("כתוביות", "Captions")) })?.contentView.map({ $0.window?.attachedSheet?.contentView ?? $0 }), let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { exit(2) }
             v.cacheDisplay(in: v.bounds, to: r)
             try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)); exit(0)
         }
@@ -718,9 +730,9 @@ struct Main: View {
         guard !telling else { return true }
         telling = true; defer { telling = false }
         let n = NSAlert(); n.alertStyle = .warning
-        n.messageText = "ההקלטה עדיין פועלת"
-        n.informativeText = "צריך קודם לעצור את ההקלטה, ורק אז לכבות את התוכנה. בינתיים ההקלטה ממשיכה."
-        n.addButton(withTitle: "הבנתי")
+        n.messageText = L("ההקלטה עדיין פועלת", "Still recording")
+        n.informativeText = L("צריך קודם לעצור את ההקלטה, ורק אז לכבות את התוכנה. בינתיים ההקלטה ממשיכה.", "Stop the recording first, and then quit the app. For now, the recording continues.")
+        n.addButton(withTitle: L("הבנתי", "OK"))
         NSApp.activate(); n.runModal()
         return true
     }
@@ -761,8 +773,10 @@ struct Main: View {
 
 struct StudioApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
+    @AppStorage("language") private var lang = ""      // the name in the Window menu follows it
     var body: some Scene {
+        let _ = lang
         Window("Studio Recorder", id: "main") { Main() }.windowStyle(.hiddenTitleBar).defaultSize(width: 1320, height: 840)
-        Window("כתוביות", id: "captions") { CaptionWindow() }.windowStyle(.hiddenTitleBar).defaultSize(width: 1240, height: 800).defaultLaunchBehavior(.suppressed)
+        Window(L("כתוביות", "Captions"), id: "captions") { CaptionWindow() }.windowStyle(.hiddenTitleBar).defaultSize(width: 1240, height: 800).defaultLaunchBehavior(.suppressed)
     }
 }

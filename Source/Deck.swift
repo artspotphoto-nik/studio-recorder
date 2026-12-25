@@ -10,10 +10,10 @@ struct Deck: View {
     @ObservedObject var m = Model.shared
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Box("סצנות") { SceneTiles() }.frame(minWidth: 273, maxWidth: 350)
-            Box("צגים") { DisplayList() }.frame(width: 150)
+            Box(L("סצנות", "Scenes")) { SceneTiles() }.frame(minWidth: 273, maxWidth: 350)
+            Box(L("צגים", "Displays")) { DisplayList() }.frame(width: 150)
             RecordBox().frame(width: 154)
-            Box("איך זה נראה") { LookBox() }.frame(minWidth: 255, maxWidth: .infinity)
+            Box(L("איך זה נראה", "Look")) { LookBox() }.frame(minWidth: 255, maxWidth: .infinity)
         }.frame(height: Self.inner + 48)
     }
     static let inner = 185.0
@@ -56,7 +56,7 @@ private struct SceneTiles: View {
     }
     private func empty(_ n: Int) -> some View {
         Button { m.addScene(slot: n) } label: {
-            VStack(spacing: 5) { Image(systemName: "plus").font(.system(size: 18, weight: .medium)); Text("סצנה חדשה").font(.system(size: 12)) }
+            VStack(spacing: 5) { Image(systemName: "plus").font(.system(size: 18, weight: .medium)); Text(L("סצנה חדשה", "New scene")).font(.system(size: 12)) }
                 .foregroundStyle(Ink.soft).frame(maxWidth: .infinity, minHeight: SceneTile.height)
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.2), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(m.scenes.count >= SceneModel.limit)
@@ -75,17 +75,17 @@ private struct SceneTile: View {
         let on = i == m.active
         VStack(spacing: 0) {
             Button { m.select(i) } label: { ScenePicture(scene: scene).frame(maxWidth: .infinity).frame(height: 60).contentShape(Rectangle()) }
-                .buttonStyle(.plain).accessibilityLabel("סצנה \(scene.slot + 1), \(scene.name)").accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(.plain).accessibilityLabel(L("סצנה \(scene.slot + 1), \(scene.name)", "Scene \(scene.slot + 1), \(scene.name)")).accessibilityAddTraits(on ? .isSelected : [])
             HStack(spacing: 6) {
                 Text("\(scene.slot + 1)").fontWeight(.bold).foregroundStyle(on ? Ink.mint : Ink.soft)
                 if naming == scene.id {
-                    TextField("שם", text: $name).textFieldStyle(.plain).focused($typing).onSubmit(done).onExitCommand { naming = nil }
+                    TextField(L("שם", "Name"), text: $name).textFieldStyle(.plain).focused($typing).onSubmit(done).onExitCommand { naming = nil }
                         .onAppear { name = scene.name; typing = true }.onChange(of: typing) { if !typing { done() } }
                 } else {
                     Text(scene.name).fontWeight(on ? .semibold : .regular).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle()).onTapGesture { m.select(i) }.help(scene.name)
                     Menu { actions } label: { Image(systemName: "ellipsis").foregroundStyle(Ink.soft).frame(width: 20, height: 22).contentShape(Rectangle()) }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("אפשרויות לסצנה \(scene.name)")
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel(L("אפשרויות לסצנה \(scene.name)", "Options for scene \(scene.name)"))
                 }
             }.font(.system(size: 12)).padding(.horizontal, 8).frame(height: 28)
         }
@@ -98,13 +98,13 @@ private struct SceneTile: View {
         if !t.isEmpty, m.scenes.indices.contains(i), m.scenes[i].id == scene.id { m.scenes[i].name = t }
     }
     @ViewBuilder private var actions: some View {
-        Button("שינוי שם") { naming = scene.id }
+        Button(L("שינוי שם", "Rename")) { naming = scene.id }
         // Editing happens in the side panel, on the scene in use; during a recording that must not switch the picture.
-        Button("עריכה") { if i != m.active { m.select(i) }; openScene = true }.disabled(m.recording && i != m.active)
-        if let n = m.scenes.freeSlot { Button("שכפול") { m.addScene(slot: n, copy: i) } }
-        Menu("העברה למקום") { ForEach(0..<SceneModel.limit, id: \.self) { n in Button("\(n + 1)") { m.moveScene(i, to: n) }.disabled(n == scene.slot) } }
+        Button(L("עריכה", "Edit")) { if i != m.active { m.select(i) }; openScene = true }.disabled(m.recording && i != m.active)
+        if let n = m.scenes.freeSlot { Button(L("שכפול", "Duplicate")) { m.addScene(slot: n, copy: i) } }
+        Menu(L("העברה למקום", "Move to place")) { ForEach(0..<SceneModel.limit, id: \.self) { n in Button("\(n + 1)") { m.moveScene(i, to: n) }.disabled(n == scene.slot) } }
         Divider()
-        Button("מחיקה", role: .destructive) { m.askDelete = i }.disabled(m.scenes.count == 1)
+        Button(L("מחיקה", "Delete"), role: .destructive) { m.askDelete = i }.disabled(m.scenes.count == 1)
     }
 }
 
@@ -119,7 +119,7 @@ struct ScenePicture: View {
                 switch scene.source {
                 case .display: window
                 case .image: Image(systemName: "photo").font(.system(size: 26)).foregroundStyle(Ink.screenLight)
-                case .title: Text(scene.title.isEmpty ? "כותרת" : scene.title).font(.system(size: tiny ? 13 : 10.5, weight: .bold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 10)
+                case .title: Text(scene.title.isEmpty ? L("כותרת", "Title") : scene.title).font(.system(size: tiny ? 13 : 10.5, weight: .bold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 10)
                 }
                 if scene.camera == .small {
                     face(22, circle: scene.cameraCircle).padding(5)
@@ -173,7 +173,7 @@ private struct RecordBox: View {
     @ObservedObject var m = Model.shared
     @ObservedObject var keys = Shortcuts.shared
     var body: some View {
-        let name = m.recording ? "עצירה" : m.counting > 0 ? "ביטול" : "הקלטה", shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let name = m.recording ? L("עצירה", "Stop") : m.counting > 0 ? L("ביטול", "Cancel") : L("הקלטה", "Record"), shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         VStack(spacing: 9) {
             Button { m.toggleRecord() } label: {
                 ZStack {
@@ -184,7 +184,7 @@ private struct RecordBox: View {
             }.buttonStyle(.plain).disabled(!m.live).opacity(m.live ? 1 : 0.4).accessibilityLabel(name).help("\(name), \(keys.label(.record))")
             Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(m.live ? .white : Ink.soft)
             Text(m.clockText).font(.system(size: 25, weight: .semibold).monospacedDigit()).foregroundStyle(m.recording ? .white : Ink.soft).environment(\.layoutDirection, .leftToRight)
-            Button { m.togglePause() } label: { Label(m.paused ? "המשך" : "השהיה", systemImage: m.paused ? "play.fill" : "pause.fill") }.buttonStyle(Pill()).disabled(!m.recording).help(keys.label(.pause))
+            Button { m.togglePause() } label: { Label(m.paused ? L("המשך", "Resume") : L("השהיה", "Pause"), systemImage: m.paused ? "play.fill" : "pause.fill") }.buttonStyle(Pill()).disabled(!m.recording).help(keys.label(.pause))
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(red: 0.14, green: 0.07, blue: 0.12), in: shape).overlay(shape.strokeBorder(Ink.coral.opacity(m.recording ? 0.9 : 0.35), lineWidth: m.recording ? 2 : 1))
     }
@@ -197,10 +197,10 @@ private struct LookBox: View {
     @ObservedObject var keys = Shortcuts.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(m.cameraID.isEmpty ? "מצלמה: לא נבחרה" : m.cameraPlace == .hidden ? "מצלמה: לא מוצגת בסצנה הזאת" : "מצלמה").foregroundStyle(Ink.soft)
-            Segment(items: [("כבויה", nil, .off), ("בפינה", nil, .corner), ("מסך מלא", nil, .full)], value: m.cameraPlace) { m.placeCamera($0) }
-                .disabled(m.cameraID.isEmpty).help("כיבוי והדלקה \(keys.label(.cameraOnOff)), מסך מלא \(keys.label(.cameraFull))")
-            Text("התאמת המסך").foregroundStyle(Ink.soft).padding(.top, 9)
+            Text(m.cameraID.isEmpty ? L("מצלמה: לא נבחרה", "Camera: none chosen") : m.cameraPlace == .hidden ? L("מצלמה: לא מוצגת בסצנה הזאת", "Camera: not shown in this scene") : L("מצלמה", "Camera")).foregroundStyle(Ink.soft)
+            Segment(items: [(L("כבויה", "Off"), nil, .off), (L("בפינה", "Corner"), nil, .corner), (L("מסך מלא", "Full screen"), nil, .full)], value: m.cameraPlace) { m.placeCamera($0) }
+                .disabled(m.cameraID.isEmpty).help(L("כיבוי והדלקה \(keys.label(.cameraOnOff)), מסך מלא \(keys.label(.cameraFull))", "On or off \(keys.label(.cameraOnOff)), full screen \(keys.label(.cameraFull))"))
+            Text(L("התאמת המסך", "Fit the screen")).foregroundStyle(Ink.soft).padding(.top, 9)
             FitPicker()
         }.font(.system(size: 12))
     }
@@ -209,8 +209,8 @@ private struct LookBox: View {
 struct FitPicker: View {
     @ObservedObject var m = Model.shared
     var body: some View {
-        Segment(items: [("עם פסים", "rectangle.arrowtriangle.2.inward", false), ("ממלא", "rectangle.arrowtriangle.2.outward", true)], value: m.fill) { m.fill = $0 }
-            .help("התאמה או מילוי \(Shortcuts.shared.label(.fill))")
+        Segment(items: [(L("עם פסים", "With bars"), "rectangle.arrowtriangle.2.inward", false), (L("ממלא", "Fill"), "rectangle.arrowtriangle.2.outward", true)], value: m.fill) { m.fill = $0 }
+            .help(L("התאמה או מילוי \(Shortcuts.shared.label(.fill))", "Fit or fill \(Shortcuts.shared.label(.fill))"))
     }
 }
 

@@ -48,7 +48,7 @@ struct EditCue: Identifiable, Equatable { let id: Int; var start: Double, end: D
         if u != url { version = "" }
         url = u; past = []; future = []; selected = nil; problem = ""; saved = true; backedUp = false
         let text = srt.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-        if text == nil, let srt, FileManager.default.fileExists(atPath: srt.path) { problem = "לא ניתן לקרוא את קובץ הכתוביות הקיים"; backedUp = false }
+        if text == nil, let srt, FileManager.default.fileExists(atPath: srt.path) { problem = L("לא ניתן לקרוא את קובץ הכתוביות הקיים", "The existing captions file could not be read"); backedUp = false }
         cues = number(text.map(Captions.read) ?? [])
         guard !again else { return }
         peaks = []; duration = 0; clock.time = 0; loading?.cancel()
@@ -77,6 +77,18 @@ struct EditCue: Identifiable, Equatable { let id: Int; var start: Double, end: D
     func toggle() {
         if playing { player.pause() } else { if duration > 0, clock.time > duration - 0.1 { seek(0) }; player.play() }
     }
+    /// J, K and L as in a video editor: -1 plays backwards, 1 forwards, 0 stops. Pressing again doubles the speed, up to 8.
+    func shuttle(_ way: Float) {
+        guard way != 0 else { player.pause(); return }
+        guard duration > 0, way > 0 ? clock.time < duration - 0.1 : clock.time > 0.01 else { return }
+        player.rate = player.rate * way > 0 ? min(8, max(-8, player.rate * 2)) : way
+    }
+    /// Goes by the place of the key, so it also works with a Hebrew keyboard. False: the key is not ours.
+    func key(_ code: UInt16, again: Bool = false) -> Bool {
+        guard url != nil, [49, 38, 40, 37, 11].contains(code) else { return false }
+        if !again { switch code { case 49: toggle(); case 38: shuttle(-1); case 40: shuttle(0); case 11: cut(); default: shuttle(1) } }
+        return true
+    }
     private func refreshCurrent() {
         let t = clock.time, c = cues.first { t >= $0.start - 0.001 && t < $0.end }?.id
         if c != current { current = c }
@@ -98,7 +110,7 @@ struct EditCue: Identifiable, Equatable { let id: Int; var start: Double, end: D
     }
     func begin() { remember() }            // before a drag on the timeline
     private func changed() {
-        saved = false; saver?.invalidate()
+        saved = false; problem = ""; saver?.invalidate()
         saver = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in MainActor.assumeIsolated { Editor.shared.save() } }
     }
     var canUndo: Bool { !past.isEmpty }; var canRedo: Bool { !future.isEmpty }
@@ -131,20 +143,31 @@ struct EditCue: Identifiable, Equatable { let id: Int; var start: Double, end: D
         var t = clock.time
         for c in cues where c.end > t { if c.start - t >= 0.5 { break }; t = c.end }
         let next = cues.first { $0.start >= t }?.start ?? duration
-        guard next - t >= Self.shortest else { problem = "אין כאן מקום לכתובית נוספת"; return }
+        guard next - t >= Self.shortest else { tell(L("אין כאן מקום לכתובית נוספת", "There is no room here for another caption")); return }
         remember(); problem = ""
         let c = EditCue(id: nextID, start: t, end: min(t + 2, next), text: ""); nextID += 1
         cues.insert(c, at: cues.firstIndex { $0.start >= t } ?? cues.count); selected = c.id; seek(t); changed()
     }
-    /// Cuts the caption in two, at the word nearest to the middle; the time is shared by length.
-    func split(_ id: Int) {
+    /// The scissors: cuts the caption under the playhead exactly there, and the words are shared in the same proportion.
+    func cut() {
+        let t = clock.time
+        guard let c = cues.first(where: { t >= $0.start && t < $0.end }) else { tell(L("אין כתובית במיקום הסמן", "There is no caption at the playhead")); return }
+        guard c.text.split(whereSeparator: \.isWhitespace).count > 1 else { tell(L("אי אפשר לחתוך כתובית של מילה אחת", "A caption of one word cannot be cut")); return }
+        guard t - c.start >= Self.shortest, c.end - t >= Self.shortest else { tell(L("הסמן קרוב מדי לקצה הכתובית", "The playhead is too close to the caption's edge")); return }
+        split(c.id, at: t); selected = cues.first { $0.start == t }?.id
+    }
+    /// A note about the last action; it leaves by itself.
+    private func tell(_ s: String) { problem = s; DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { if Editor.shared.problem == s { Editor.shared.problem = "" } } } }
+    /// Cuts the caption in two, at a given time or at the word nearest to the middle; the time is shared by length.
+    func split(_ id: Int, at: Double? = nil) {
         guard let i = cues.firstIndex(where: { $0.id == id }) else { return }
         let w = cues[i].text.split(whereSeparator: \.isWhitespace).map(String.init), c = cues[i]
         guard w.count > 1, c.end - c.start >= 2 * Self.shortest else { return }
         let total = Double(w.reduce(0) { $0 + $1.count })
-        let k = (1..<w.count).min { a, b in abs(Double(w[..<a].reduce(0) { $0 + $1.count }) - total / 2) < abs(Double(w[..<b].reduce(0) { $0 + $1.count }) - total / 2) }!
+        let goal = total * (at.map { ($0 - c.start) / (c.end - c.start) } ?? 0.5)
+        let k = (1..<w.count).min { a, b in abs(Double(w[..<a].reduce(0) { $0 + $1.count }) - goal) < abs(Double(w[..<b].reduce(0) { $0 + $1.count }) - goal) }!
         let share = Double(w[..<k].reduce(0) { $0 + $1.count }) / total
-        let m = min(max(c.start + (c.end - c.start) * share, c.start + Self.shortest), c.end - Self.shortest)
+        let m = min(max(at ?? c.start + (c.end - c.start) * share, c.start + Self.shortest), c.end - Self.shortest)
         remember()
         cues[i].text = w[..<k].joined(separator: " "); cues[i].end = m
         cues.insert(EditCue(id: nextID, start: m, end: c.end, text: w[k...].joined(separator: " ")), at: i + 1); nextID += 1; changed()
@@ -166,8 +189,8 @@ struct EditCue: Identifiable, Equatable { let id: Int; var start: Double, end: D
         do {
             try FileManager.default.createDirectory(at: rescue, withIntermediateDirectories: true)
             try Captions.keepOld(f); try text.write(to: f, atomically: true, encoding: .utf8)
-            Model.shared.message = "התיקייה של הסרטון לא זמינה, ולכן הכתוביות נשמרו בתיקייה הרגילה: \(f.lastPathComponent)"
-        } catch { Model.shared.message = "הכתוביות לא נשמרו: \(error.localizedDescription)" }
+            Model.shared.message = L("התיקייה של הסרטון לא זמינה, ולכן הכתוביות נשמרו בתיקייה הרגילה: \(f.lastPathComponent)", "The video's folder is not available, so the captions were saved in the standard folder: \(f.lastPathComponent)")
+        } catch { Model.shared.message = L("הכתוביות לא נשמרו: \(error.localizedDescription)", "The captions were not saved: \(error.localizedDescription)") }
     }
     /// The first save keeps a copy of the file as it was before editing.
     func save() {
@@ -176,13 +199,13 @@ struct EditCue: Identifiable, Equatable { let id: Int; var start: Double, end: D
         do {
             let fm = FileManager.default
             if !backedUp, fm.fileExists(atPath: srt.path) {
-                let b = srt.deletingPathExtension().appendingPathExtension("לפני עריכה.srt")
-                if !fm.fileExists(atPath: b.path) { try fm.copyItem(at: srt, to: b) }
+                let b = ["לפני עריכה.srt", "before editing.srt"].map { srt.deletingPathExtension().appendingPathExtension($0) }
+                if !b.contains(where: { fm.fileExists(atPath: $0.path) }) { try fm.copyItem(at: srt, to: b[Lang.now == .he ? 0 : 1]) }
             }
             backedUp = true
             try text.write(to: srt, atomically: true, encoding: .utf8)
-            saved = true; problem = ""
-        } catch { problem = "השמירה נכשלה: \(error.localizedDescription)" }
+            saved = true
+        } catch { problem = L("השמירה נכשלה: \(error.localizedDescription)", "Could not save: \(error.localizedDescription)") }
     }
 
     static func stamp(_ t: Double) -> String { let c = Int((max(0, t) * 100).rounded()); return String(format: "%d:%02d:%02d.%02d", c / 360_000, c / 6000 % 60, c / 100 % 60, c % 100) }
@@ -205,13 +228,13 @@ struct Timeline: NSViewRepresentable {
 final class TimelineView: NSView {
     private var from = 0.0, scale = 90.0      // first visible second, points per second
     private enum Grab { case head, move(Int, Double, Double), start(Int), end(Int) }
-    private var grab: Grab?, moved = false
+    private var grab: Grab?, moved = false, keys: Any?
     private var e: Editor { .shared }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override init(frame: NSRect) {
         super.init(frame: frame)
-        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("ציר זמן")
+        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel(L("ציר זמן", "Timeline"))
         e.drawTimeline = { [weak self] in self?.needsDisplay = true }
         e.follow = { [weak self] in
             guard let self, e.playing, grab == nil else { return }
@@ -220,6 +243,18 @@ final class TimelineView: NSView {
         }
     }
     required init?(coder: NSCoder) { nil }
+    /// The play keys work in the whole window, except while typing in a field.
+    override func viewDidMoveToWindow() {
+        if let keys { NSEvent.removeMonitor(keys) }; keys = nil
+        guard window != nil else { return }
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            MainActor.assumeIsolated {
+                guard let w = self?.window, ev.window === w, w.attachedSheet == nil, !(w.firstResponder is NSText), ev.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return false }
+                return Editor.shared.key(ev.keyCode, again: ev.isARepeat)
+            } ? nil : ev
+        }
+        DispatchQueue.main.async { [weak self] in if let self { window?.makeFirstResponder(self) } }   // not in the first text field
+    }
     private func clamp(_ t: Double) -> Double { min(max(0, t), max(0, e.duration - bounds.width / scale * 0.9)) }
     func zoom(_ k: Double, at x: Double) {
         let t = from + x / scale
@@ -313,7 +348,6 @@ final class TimelineView: NSView {
     override func magnify(with ev: NSEvent) { zoom(1 + ev.magnification, at: convert(ev.locationInWindow, from: nil).x) }
     override func keyDown(with ev: NSEvent) {
         switch ev.keyCode {
-        case 49: e.toggle()
         case 123: e.seek(e.clock.time - 1)
         case 124: e.seek(e.clock.time + 1)
         case 51, 117: if let s = e.selected { e.remove(s) }
@@ -338,17 +372,17 @@ struct CueRow: View {
         let e = Editor.shared
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 4) { stamp($a, 1); stamp($b, 2) }.environment(\.layoutDirection, .leftToRight)
-            TextField("טקסט הכתובית", text: Binding(get: { cue.text }, set: { e.setText(cue.id, $0) }), axis: .vertical)
+            TextField(L("טקסט הכתובית", "Caption text"), text: Binding(get: { cue.text }, set: { e.setText(cue.id, $0) }), axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 14)).modifier(Natural(text: cue.text)).focused($focus, equals: 0).padding(8).frame(maxWidth: .infinity, minHeight: 46, alignment: .topLeading)
                 .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8))
             VStack(spacing: 8) {
-                Button { e.remove(cue.id) } label: { Image(systemName: "trash") }.help("מחיקת הכתובית")
-                Menu { Button("פיצול לשתי כתוביות") { e.split(cue.id) }; Button("מיזוג עם הבאה") { e.merge(cue.id) }.disabled(last) } label: { Image(systemName: "ellipsis") }.menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                Button { e.remove(cue.id) } label: { Image(systemName: "trash") }.help(L("מחיקת הכתובית", "Delete caption"))
+                Menu { Button(L("פיצול לשתי כתוביות", "Split into two captions")) { e.split(cue.id) }; Button(L("מיזוג עם הבאה", "Merge with next")) { e.merge(cue.id) }.disabled(last) } label: { Image(systemName: "ellipsis") }.menuStyle(.button).menuIndicator(.hidden).fixedSize()
             }.buttonStyle(.plain).foregroundStyle(Ink.soft)
         }
         .padding(10).background(on ? Ink.raised : Ink.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? AnyShapeStyle(Ink.glow) : now ? AnyShapeStyle(Ink.coral.opacity(0.8)) : AnyShapeStyle(Ink.edge), lineWidth: on || now ? 1.5 : 1))
-        .contentShape(Rectangle()).onTapGesture { e.pick(cue.id) }
+        .contentShape(Rectangle()).onTapGesture { NSApp.keyWindow?.makeFirstResponder(nil); e.pick(cue.id) }
         .onAppear(perform: fill).onChange(of: cue.start) { fill() }.onChange(of: cue.end) { fill() }
         .onChange(of: focus) { old, new in
             if let old, old > 0 { commit(old) }
@@ -363,7 +397,7 @@ struct CueRow: View {
     private func stamp(_ t: Binding<String>, _ n: Int) -> some View {
         TextField("", text: t).textFieldStyle(.plain).font(.system(size: 11.5).monospacedDigit()).multilineTextAlignment(.center).frame(width: 76).padding(.vertical, 4)
             .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 6)).focused($focus, equals: n).onSubmit { commit(n) }
-            .accessibilityLabel(n == 1 ? "התחלה" : "סיום")
+            .accessibilityLabel(n == 1 ? L("התחלה", "Start") : L("סיום", "End"))
     }
 }
 
@@ -372,9 +406,10 @@ struct PlayBar: View {
     @ObservedObject var clock = Editor.shared.clock
     var body: some View {
         HStack(spacing: 10) {
-            Button { e.seek(clock.time - 1) } label: { Image(systemName: "backward.fill") }.help("שנייה אחורה")
-            Button { e.toggle() } label: { Image(systemName: e.playing ? "pause.fill" : "play.fill").frame(width: 16) }.keyboardShortcut(.return, modifiers: .command).accessibilityLabel(e.playing ? "השהיה" : "ניגון")
-            Button { e.seek(clock.time + 1) } label: { Image(systemName: "forward.fill") }.help("שנייה קדימה")
+            Button { e.seek(clock.time - 1) } label: { Image(systemName: "backward.fill") }.help(L("שנייה אחורה", "Back one second"))
+            Button { e.toggle() } label: { Image(systemName: e.playing ? "pause.fill" : "play.fill").frame(width: 16) }.keyboardShortcut(.return, modifiers: .command).accessibilityLabel(e.playing ? L("השהיה", "Pause") : L("ניגון", "Play"))
+            Button { e.seek(clock.time + 1) } label: { Image(systemName: "forward.fill") }.help(L("שנייה קדימה", "Forward one second"))
+            Button { e.cut() } label: { Label(L("חיתוך", "Cut"), systemImage: "scissors") }.help(L("חיתוך הכתובית במיקום הסמן (B)", "Cut the caption at the playhead (B)")).disabled(e.cues.isEmpty)
             Text("\(Editor.stamp(clock.time)) / \(Editor.stamp(e.duration))").monospacedDigit().font(.system(size: 12)).foregroundStyle(Ink.soft)
         }.buttonStyle(Pill()).environment(\.layoutDirection, .leftToRight)
     }
@@ -384,14 +419,14 @@ struct StylePanel: View {
     @ObservedObject var e = Editor.shared
     var body: some View {
         VStack(spacing: 10) {
-            Fold("סגנון מוכן", "sparkles", key: "cap.presets") {
+            Fold(L("סגנון מוכן", "Presets"), "sparkles", key: "cap.presets") {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     ForEach(CaptionStyle.presets, id: \.0) { n, s in
                         Button { var k = s; k.font = e.style.font; e.style = k } label: {
                             VStack(spacing: 4) {
                                 ZStack {
                                     LinearGradient(colors: [Color(red: 0.32, green: 0.42, blue: 0.5), Color(red: 0.55, green: 0.42, blue: 0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                    if let d = CaptionArt.draw("שלום Hello", { var k = s; k.size = 0.3; k.width = 1; return k }(), frame: CGSize(width: 280, height: 100)) { Image(decorative: d.image, scale: 2) }
+                                    if let d = CaptionArt.draw(L("שלום Hello", "Hello"), { var k = s; k.size = 0.3; k.width = 1; return k }(), frame: CGSize(width: 280, height: 100)) { Image(decorative: d.image, scale: 2) }
                                 }.frame(height: 44).clipShape(RoundedRectangle(cornerRadius: 8))
                                 Text(n).font(.system(size: 11))
                             }.contentShape(Rectangle())
@@ -399,26 +434,26 @@ struct StylePanel: View {
                     }
                 }
             }
-            Fold("גופן", "textformat", key: "cap.font") {
-                Choice("גופן", $e.style.font, [("גופן המערכת", "")] + CaptionStyle.hebrewFonts.map { ($0, $0) })
-                Slide("גודל", $e.style.size, 0.02...0.12) { String(format: "%.1f%%", $0 * 100) }
-                Switch("מודגש", $e.style.bold); Switch("נטוי", $e.style.italic); Tint("צבע", $e.style.color)
+            Fold(L("גופן", "Font"), "textformat", key: "cap.font") {
+                Choice(L("גופן", "Font"), $e.style.font, [(L("גופן המערכת", "System font"), "")] + CaptionStyle.hebrewFonts.map { ($0, $0) })
+                Slide(L("גודל", "Size"), $e.style.size, 0.02...0.12) { String(format: "%.1f%%", $0 * 100) }
+                Switch(L("מודגש", "Bold"), $e.style.bold); Switch(L("נטוי", "Italic"), $e.style.italic); Tint(L("צבע", "Color"), $e.style.color)
             }
-            Fold("מבנה ומיקום", "text.aligncenter", key: "cap.layout") {
-                Choice("יישור", $e.style.align, [("ימין", .right), ("מרכז", .center), ("שמאל", .left)])
-                Slide("רוחב השורה", $e.style.width, 0.3...1); Slide("גובה מהתחתית", $e.style.bottom, 0...0.9); Slide("מרווח שורות", $e.style.lineGap, 0.8...1.6)
+            Fold(L("מבנה ומיקום", "Layout and position"), "text.aligncenter", key: "cap.layout") {
+                Choice(L("יישור", "Alignment"), $e.style.align, [(L("ימין", "Right"), .right), (L("מרכז", "Center"), .center), (L("שמאל", "Left"), .left)])
+                Slide(L("רוחב השורה", "Line width"), $e.style.width, 0.3...1); Slide(L("גובה מהתחתית", "Height from bottom"), $e.style.bottom, 0...0.9); Slide(L("מרווח שורות", "Line spacing"), $e.style.lineGap, 0.8...1.6)
             }
-            Fold("ריבוע רקע", "rectangle.fill", key: "cap.box") {
-                Switch("ריבוע מסביב לכתובית", $e.style.box)
-                if e.style.box { Tint("צבע", $e.style.boxColor); Slide("אטימות", $e.style.boxOpacity, 0.05...1); Slide("שוליים", $e.style.boxPadding, 0.1...1); Slide("עיגול פינות", $e.style.boxRound, 0...0.8) }
+            Fold(L("ריבוע רקע", "Background box"), "rectangle.fill", key: "cap.box") {
+                Switch(L("ריבוע מסביב לכתובית", "Box around the caption"), $e.style.box)
+                if e.style.box { Tint(L("צבע", "Color"), $e.style.boxColor); Slide(L("אטימות", "Opacity"), $e.style.boxOpacity, 0.05...1); Slide(L("שוליים", "Padding"), $e.style.boxPadding, 0.1...1); Slide(L("עיגול פינות", "Rounded corners"), $e.style.boxRound, 0...0.8) }
             }
-            Fold("הצללה", "shadow", key: "cap.shadow") {
-                Switch("צל", $e.style.shadow)
-                if e.style.shadow { Tint("צבע", $e.style.shadowColor); Slide("עוצמה", $e.style.shadowOpacity, 0.05...1); Slide("רכות", $e.style.shadowBlur, 0...0.6); Slide("מרחק", $e.style.shadowDistance, 0...0.3) }
+            Fold(L("הצללה", "Shadow"), "shadow", key: "cap.shadow") {
+                Switch(L("צל", "Shadow"), $e.style.shadow)
+                if e.style.shadow { Tint(L("צבע", "Color"), $e.style.shadowColor); Slide(L("עוצמה", "Strength"), $e.style.shadowOpacity, 0.05...1); Slide(L("רכות", "Softness"), $e.style.shadowBlur, 0...0.6); Slide(L("מרחק", "Distance"), $e.style.shadowDistance, 0...0.3) }
             }
-            Fold("קו מתאר", "a.square", key: "cap.outline") {
-                Slide("עובי", $e.style.outline, 0...0.25)
-                if e.style.outline > 0 { Tint("צבע", $e.style.outlineColor) }
+            Fold(L("קו מתאר", "Outline"), "a.square", key: "cap.outline") {
+                Slide(L("עובי", "Thickness"), $e.style.outline, 0...0.25)
+                if e.style.outline > 0 { Tint(L("צבע", "Color"), $e.style.outlineColor) }
             }
         }
     }
@@ -433,28 +468,28 @@ struct CaptionWindow: View {
         let running = m.captionTask != nil || m.translating
         VStack(spacing: 12) {
             HStack(spacing: 10) {
-                Text(e.url?.lastPathComponent ?? "לא נבחר סרטון").font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                if e.url != nil { Text(e.saved ? "נשמר" : "שומר…").font(.system(size: 11.5)).foregroundStyle(Ink.soft) }
+                Text(e.url?.lastPathComponent ?? L("לא נבחר סרטון", "No video chosen")).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                if e.url != nil { Text(e.saved ? L("נשמר", "Saved") : L("שומר…", "Saving…")).font(.system(size: 11.5)).foregroundStyle(Ink.soft) }
                 Spacer()
-                Button("בחירת סרטון") { let p = NSOpenPanel(); p.allowedContentTypes = [.movie]; if p.runModal() == .OK { m.captionFile = p.url; m.captionStatus = ""; e.load(p.url) } }.disabled(running)
-                Picker("שפה", selection: $mode) { Text("זיהוי שפה אוטומטי").tag(Captions.Mode.auto); Text("עברית").tag(Captions.Mode.he); Text("אנגלית").tag(Captions.Mode.en) }.labelsHidden().fixedSize().disabled(running)
-                Button("יצירת כתוביות") { e.save(); m.captions(mode) }.buttonStyle(Pill(kind: e.cues.isEmpty ? .main : .plain)).disabled(running || e.url == nil || m.recording)
+                Button(L("בחירת סרטון", "Choose video")) { let p = NSOpenPanel(); p.allowedContentTypes = [.movie]; if p.runModal() == .OK { m.captionFile = p.url; m.captionStatus = ""; e.load(p.url) } }.disabled(running)
+                Picker(L("שפה", "Language"), selection: $mode) { Text(L("זיהוי שפה אוטומטי", "Detect language")).tag(Captions.Mode.auto); Text(L("עברית", "Hebrew")).tag(Captions.Mode.he); Text(L("אנגלית", "English")).tag(Captions.Mode.en) }.labelsHidden().fixedSize().disabled(running)
+                Button(L("יצירת כתוביות", "Create captions")) { e.save(); m.captions(mode) }.buttonStyle(Pill(kind: e.cues.isEmpty ? .main : .plain)).disabled(running || e.url == nil || m.recording)
                 TranslateMenu().disabled(running || e.url == nil || m.recording || (e.versions.count < 2 && e.cues.isEmpty))
-                Button("ייצוא סרטון עם כתוביות") { e.save(); m.captions(nil) }.buttonStyle(Pill(kind: e.cues.isEmpty ? .plain : .main)).disabled(running || e.cues.isEmpty || m.recording)
-                Button { if let f = m.captionResult ?? e.srt.flatMap({ FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }) ?? e.url { NSWorkspace.shared.activateFileViewerSelecting([f]) } } label: { Image(systemName: "folder") }.help("הצגה בתיקייה").disabled(e.url == nil)
+                Button(L("ייצוא סרטון עם כתוביות", "Export with captions")) { e.save(); m.captions(nil) }.buttonStyle(Pill(kind: e.cues.isEmpty ? .plain : .main)).disabled(running || e.cues.isEmpty || m.recording)
+                Button { if let f = m.captionResult ?? e.srt.flatMap({ FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }) ?? e.url { NSWorkspace.shared.activateFileViewerSelecting([f]) } } label: { Image(systemName: "folder") }.help(L("הצגה בתיקייה", "Show in Finder")).disabled(e.url == nil)
             }.buttonStyle(Pill())
             if running || !m.captionStatus.isEmpty || !e.problem.isEmpty {
                 HStack(spacing: 12) {
                     if !e.problem.isEmpty { Text(e.problem).foregroundStyle(Ink.coral) }
                     if !m.captionStatus.isEmpty { Text(m.captionStatus).textSelection(.enabled).lineLimit(2) }
-                    if running { ProgressView(value: m.captionProgress).tint(Ink.mint); Button("ביטול") { if let t = m.captionTask { t.cancel() } else { m.textTranslation = nil; m.captionStatus = "בוטל" } }.buttonStyle(Pill(kind: .danger)) } else { Spacer() }
+                    if running { ProgressView(value: m.captionProgress).tint(Ink.mint); Button(L("ביטול", "Cancel")) { if let t = m.captionTask { t.cancel() } else { m.textTranslation = nil; m.captionStatus = L("בוטל", "Canceled") } }.buttonStyle(Pill(kind: .danger)) } else { Spacer() }
                 }.font(.system(size: 12.5))
             }
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 10) {
                     HStack(spacing: 8) {
-                        Button { tab = 0 } label: { Label("טקסט ותזמון", systemImage: "text.alignright") }.buttonStyle(Pill(kind: tab == 0 ? .on : .plain))
-                        Button { tab = 1 } label: { Label("עיצוב הכתוביות", systemImage: "paintbrush.fill") }.buttonStyle(Pill(kind: tab == 1 ? .on : .plain))
+                        Button { tab = 0 } label: { Label(L("טקסט ותזמון", "Text and timing"), systemImage: L("text.alignright", "text.alignleft")) }.buttonStyle(Pill(kind: tab == 0 ? .on : .plain))
+                        Button { tab = 1 } label: { Label(L("עיצוב הכתוביות", "Caption style"), systemImage: "paintbrush.fill") }.buttonStyle(Pill(kind: tab == 1 ? .on : .plain))
                         Spacer()
                     }
                     VersionPicker().disabled(running)
@@ -463,15 +498,15 @@ struct CaptionWindow: View {
                 VStack(spacing: 10) {
                     ZStack {
                         Color.black.opacity(0.5)
-                        if e.url != nil { PlayerSurface().overlay { overlay }.aspectRatio(e.aspect, contentMode: .fit) } else { Text("בחר סרטון כדי להתחיל").foregroundStyle(Ink.soft) }
+                        if e.url != nil { PlayerSurface().overlay { overlay }.aspectRatio(e.aspect, contentMode: .fit).onTapGesture { NSApp.keyWindow?.makeFirstResponder(nil) } } else { Text(L("בחר סרטון כדי להתחיל", "Choose a video to start")).foregroundStyle(Ink.soft) }
                     }.clipShape(RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Ink.edge))
                     PlayBar().disabled(e.url == nil)
                 }
             }
             Timeline().frame(height: 132).clipShape(RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Ink.edge))
-            Text("גרירת קצוות משנה תזמון. גלילה מזיזה את הציר, ⌘ עם גלילה מגדילה. ⌘↩ ניגון, ⌘↑ ו-⌘↓ מעבר בין כתוביות.").font(.system(size: 11)).foregroundStyle(Ink.soft)
+            Text(L("גרירת קצוות משנה תזמון. גלילה מזיזה את הציר, ⌘ עם גלילה מגדילה. ⌘↑ ו-⌘↓ מעבר בין כתוביות.\nרווח מנגן ועוצר. L מנגן קדימה, J אחורה ו-K עוצר, ולחיצה נוספת מגבירה מהירות. B חותך את הכתובית במיקום הסמן. בזמן הקלדה: ⌘↩, או לחיצה על הסרטון כדי לצאת מהטקסט.", "Drag the edges to change timing. Scroll to move the timeline, ⌘ and scroll to zoom. ⌘↑ and ⌘↓ move between captions.\nSpace plays and stops. L plays forward, J backward and K stops; press again to go faster. B cuts the caption at the playhead. While typing: ⌘↩, or click the video to leave the text.")).font(.system(size: 11)).multilineTextAlignment(.center).foregroundStyle(Ink.soft)
         }
-        .padding(16).frame(minWidth: 1080, minHeight: 700).modifier(Dark())
+        .padding(16).frame(minWidth: 1080, minHeight: 700).id(m.lang).navigationTitle(L("כתוביות", "Captions")).modifier(Dark())
         .onAppear { e.load(m.captionFile) }
         .onDisappear { e.player.pause(); e.save() }
         .onChange(of: m.captionFile) { if !running { e.load(m.captionFile) } }
@@ -481,9 +516,9 @@ struct CaptionWindow: View {
     private var list: some View {
         VStack(spacing: 10) {
             HStack {
-                Button { e.add() } label: { Label("כתובית", systemImage: "plus") }.disabled(e.url == nil)
-                Button { e.undo() } label: { Image(systemName: "arrow.uturn.backward") }.keyboardShortcut("z", modifiers: .command).disabled(!e.canUndo).help("ביטול")
-                Button { e.redo() } label: { Image(systemName: "arrow.uturn.forward") }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!e.canRedo).help("ביצוע חוזר")
+                Button { e.add() } label: { Label(L("כתובית", "Caption"), systemImage: "plus") }.disabled(e.url == nil)
+                Button { e.undo() } label: { Image(systemName: "arrow.uturn.backward") }.keyboardShortcut("z", modifiers: .command).disabled(!e.canUndo).help(L("ביטול", "Undo"))
+                Button { e.redo() } label: { Image(systemName: "arrow.uturn.forward") }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!e.canRedo).help(L("ביצוע חוזר", "Redo"))
                 Spacer()
                 Button { e.step(-1) } label: { Image(systemName: "chevron.up") }.keyboardShortcut(.upArrow, modifiers: .command)
                 Button { e.step(1) } label: { Image(systemName: "chevron.down") }.keyboardShortcut(.downArrow, modifiers: .command)
@@ -497,11 +532,11 @@ struct CaptionWindow: View {
                 .onChange(of: e.current) { if e.playing, let c = e.current { withAnimation { p.scrollTo(c, anchor: .center) } } }
                 .onChange(of: e.selected) { if let c = e.selected { withAnimation { p.scrollTo(c) } } }
             }
-            if e.cues.isEmpty, e.url != nil { Text("אין עדיין כתוביות. לחץ על יצירת כתוביות, או הוסף אחת ידנית.").foregroundStyle(Ink.soft).font(.system(size: 12.5)); Spacer() }
+            if e.cues.isEmpty, e.url != nil { Text(L("אין עדיין כתוביות. לחץ על יצירת כתוביות, או הוסף אחת ידנית.", "No captions yet. Click Create captions, or add one yourself.")).foregroundStyle(Ink.soft).font(.system(size: 12.5)); Spacer() }
         }
     }
     @ViewBuilder private var overlay: some View {
-        let c = e.cues.first { $0.id == e.current } ?? (tab == 1 && !e.playing ? EditCue(id: 0, start: 0, end: 0, text: "כך ייראו הכתוביות Example") : nil)
+        let c = e.cues.first { $0.id == e.current } ?? (tab == 1 && !e.playing ? EditCue(id: 0, start: 0, end: 0, text: L("כך ייראו הכתוביות Example", "This is how captions will look")) : nil)
         GeometryReader { g in
             let k = 2.0, size = CGSize(width: g.size.width * k, height: g.size.height * k)
             if let c, let d = CaptionArt.draw(c.text, e.style, frame: size) {

@@ -11,7 +11,7 @@ struct RecordingOptions: Codable, Equatable {
         case small, medium, high, best, custom
         /// Bits per pixel per frame for H.264.
         var bpp: Double { switch self { case .small: 0.035; case .medium: 0.07; case .high: 0.12; case .best: 0.2; case .custom: 0 } }
-        var label: String { switch self { case .small: "קובץ קטן"; case .medium: "בינונית"; case .high: "גבוהה"; case .best: "הגבוהה ביותר"; case .custom: "ידני" } }
+        var label: String { switch self { case .small: L("קובץ קטן", "Small file"); case .medium: L("בינונית", "Medium"); case .high: L("גבוהה", "High"); case .best: L("הגבוהה ביותר", "Highest"); case .custom: L("ידני", "Manual") } }
     }
     enum Shape: String, Codable, CaseIterable { case display, wide }
     var height = 1080
